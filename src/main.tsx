@@ -462,6 +462,9 @@ function App() {
         session: null,
         message: errorMessage(error),
       });
+      // Close the wallet window: the SDK reuses it on the next connect and
+      // fails if it is still showing the gateway (a cross-origin page).
+      void disconnectLiveWallet();
     }
   };
 
@@ -779,6 +782,11 @@ function CmdLine({ walletState }: { walletState: WalletUiState }) {
         {LEVELS.length} templates found · <b>{live}</b> live · <b>{locked}</b> locked · wallet:{' '}
         <b>{walletState.phase}</b>
       </div>
+      {walletState.phase === 'error' && walletState.message && (
+        <div className="out wallet-error" role="alert">
+          ! {walletState.message} Click "wallet · error" to try again.
+        </div>
+      )}
     </section>
   );
 }

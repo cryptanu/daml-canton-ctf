@@ -31,7 +31,7 @@ export type GuestOidcOptions = {
   redirectOrigins: string[];
   /** Access-token audience (network auth.audience). */
   audience: string;
-  /** Creates the Canton ledger user for a new guest. */
+  /** Makes the guest ready on Canton: ledger user plus its own party. */
   ensureLedgerUser: (userId: string) => Promise<void>;
   /** base64 of a PKCS#8 PEM RSA private key. Generated per process if absent. */
   privateKeyB64?: string;

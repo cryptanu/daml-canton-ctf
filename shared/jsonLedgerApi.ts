@@ -189,6 +189,28 @@ export class JsonApiClient {
     }
   }
 
+  /** Parties a participant user may act as. */
+  async userActAsParties(userId: string): Promise<string[]> {
+    const raw = await this.getJson<{ rights?: Array<{ kind?: { CanActAs?: { value?: { party?: string } } } }> }>(
+      `/v2/users/${encodeURIComponent(userId)}/rights`,
+    );
+    return (raw.rights ?? [])
+      .map((right) => right.kind?.CanActAs?.value?.party)
+      .filter((party): party is string => typeof party === 'string');
+  }
+
+  /** Grant a participant user act-as and read-as rights on a party. */
+  async grantActAs(userId: string, party: string): Promise<void> {
+    await this.postJson<unknown>(`/v2/users/${encodeURIComponent(userId)}/rights`, {
+      userId,
+      identityProviderId: '',
+      rights: [
+        { kind: { CanActAs: { value: { party } } } },
+        { kind: { CanReadAs: { value: { party } } } },
+      ],
+    });
+  }
+
   async listPackageIds(): Promise<string[]> {
     const raw = await this.getJson<{ packageIds?: string[] }>('/v2/packages');
     return raw.packageIds ?? [];

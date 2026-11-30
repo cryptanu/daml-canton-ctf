@@ -284,6 +284,10 @@ button {
   font-weight: 500;
 }
 
+.cmdline .wallet-error {
+  color: var(--danger);
+}
+
 .section-label {
   margin: 36px 0 4px;
   color: var(--text-faint);

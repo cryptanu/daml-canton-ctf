@@ -132,6 +132,34 @@ export class LedgerContext {
   }
 
   /** Canton reachability + package count, for /api/health. */
+  /**
+   * Make a guest ready to play: a participant user with act-as rights on its
+   * own party. The Wallet Gateway turns that party into the guest's primary
+   * wallet when the guest first signs in, so the game connects without the
+   * player creating a party by hand. Idempotent.
+   */
+  async provisionGuest(userId: string): Promise<string> {
+    const client = this.playerClient ?? this.client;
+    await client.ensureUser(userId);
+    const existing = await client.userActAsParties(userId);
+    if (existing.length > 0) return existing[0];
+    let party: string;
+    try {
+      const allocated = await client.allocateParty({
+        partyIdHint: userId,
+        synchronizerId: await this.resolveSynchronizerId(),
+      });
+      party = allocated.partyDetails.party;
+    } catch (error) {
+      if (!isPartyAlreadyExistsError(error)) throw error;
+      const found = (await client.listParties()).find((p) => p.party.split('::')[0] === userId);
+      if (!found) throw error;
+      party = found.party;
+    }
+    await client.grantActAs(userId, party);
+    return party;
+  }
+
   async probeCanton(): Promise<{ reachable: boolean; packageCount: number; playerParticipant?: { reachable: boolean; packageCount: number }; error: string | null }> {
     try {
       const ids = await this.client.listPackageIds();

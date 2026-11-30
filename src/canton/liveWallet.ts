@@ -102,7 +102,7 @@ export async function connectLiveWallet(issuer: string): Promise<LiveWalletSessi
   const accounts = await dappSDK.listAccounts();
   const primary = pickPrimary(accounts);
   if (!primary) {
-    throw new Error('Wallet returned no accounts. Allocate a party in the wallet first.');
+    throw new Error('Your wallet has no party yet. Create one in the wallet window (Parties, then New), close that window, and connect again.');
   }
   const status = await dappSDK.status();
   const snapshot: WalletSnapshot = {

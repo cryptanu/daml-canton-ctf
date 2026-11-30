@@ -88,7 +88,9 @@ export function createApp(): express.Express {
           .map((origin) => origin.trim().replace(/\/$/, ''))
           .filter(Boolean),
         privateKeyB64: process.env.GUEST_OIDC_PRIVATE_KEY,
-        ensureLedgerUser: (userId) => (ledger.playerClient ?? ledger.client).ensureUser(userId),
+        ensureLedgerUser: async (userId) => {
+          await ledger.provisionGuest(userId);
+        },
       }),
     );
   }
