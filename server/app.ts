@@ -23,6 +23,7 @@ import {
   type VerifyLevel1Request,
   type VerifyLevel1Response,
 } from '../shared/damlnaut.js';
+import { createGuestOidcRouter } from './guestOidc.js';
 import { GENERIC_LEVELS, LedgerContext, matchesTemplateId, type VerifyOutcome } from './ledgerContext.js';
 
 export const jsonApiUrl = process.env.DAML_JSON_API_URL ?? DAML_JSON_API_URL_DEFAULT;
@@ -71,6 +72,26 @@ export function createApp(): express.Express {
     legacyHeaders: false,
   });
   app.use('/api/levels', verifyLimiter);
+
+  // Guest sign-in for the Wallet Gateway (see guestOidc.ts). Off unless an
+  // issuer URL is configured.
+  const oidcIssuer = process.env.GUEST_OIDC_ISSUER?.trim();
+  if (oidcIssuer) {
+    app.use(
+      '/oidc',
+      createGuestOidcRouter({
+        issuer: oidcIssuer,
+        clientId: process.env.GUEST_OIDC_CLIENT_ID ?? 'damlnaut-web',
+        audience: process.env.GUEST_OIDC_AUDIENCE ?? 'damlnaut',
+        redirectOrigins: (process.env.GUEST_OIDC_REDIRECT_ORIGINS ?? '')
+          .split(',')
+          .map((origin) => origin.trim().replace(/\/$/, ''))
+          .filter(Boolean),
+        privateKeyB64: process.env.GUEST_OIDC_PRIVATE_KEY,
+        ensureLedgerUser: (userId) => (ledger.playerClient ?? ledger.client).ensureUser(userId),
+      }),
+    );
+  }
 
   const requireAdmin: express.RequestHandler = (req, res, next) => {
     const token = process.env.ADMIN_TOKEN;

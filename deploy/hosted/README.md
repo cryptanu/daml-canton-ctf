@@ -34,11 +34,18 @@ participant user the gateway grants party rights to.
 
 ## Before this is public
 
-- Gateway uses a self-signed IdP with `GATEWAY_CLIENT_SECRET`. Anyone who knows it
-  can log in. Replace with a real OIDC provider.
+- Players sign in to the gateway as guests through the backend's minimal OIDC
+  provider (`server/guestOidc.ts`, routes under `/oidc`): each browser gets its
+  own `guest-…` ledger user, kept in a signed cookie, with no secret in the
+  browser. Set `GUEST_OIDC_PRIVATE_KEY` so guest ids survive restarts.
+  `GATEWAY_CLIENT_SECRET` is now used only for the gateway's own admin access
+  to Canton. Guest sign-up is rate-limited per IP (`GUEST_SIGNUPS_PER_HOUR`).
+- The gateway rebuilds its store when its bootstrap config changes
+  (`data/bootstrap.sha256`); wallet records are dropped, parties stay on Canton.
 - Canton runs unauthenticated on the private network; backend `LedgerContext`
   does not send a token yet.
 - Set a real `ADMIN_TOKEN`; restrict `GATEWAY_ALLOWED_ORIGINS` and backend CORS.
-- Point the frontend at the API (`VITE_DAMLNAUT_API_BASE`) and give players the
-  gateway URL via the wallet picker's Custom Wallet URL.
+- Point the frontend at the API (`VITE_DAMLNAUT_API_BASE`) and at the gateway's
+  dApp API (`VITE_DAMLNAUT_WALLET_URL`, e.g. `https://wallet.example/api/v0/dapp`)
+  so the wallet picker offers it by default.
 - Single VM, no backups: snapshot the `ledger-data` and `gateway-data` volumes.

@@ -48,6 +48,9 @@ services:
       DAML_JSON_API_URL: http://canton:7575
       ADMIN_TOKEN: ${ADMIN_TOKEN:?set ADMIN_TOKEN}
       GATEWAY_LEDGER_USER: damlnaut-user
+      GUEST_OIDC_ISSUER: ${API_SITE:-http://api.localhost}/oidc
+      GUEST_OIDC_REDIRECT_ORIGINS: ${WALLET_SITE:-http://wallet.localhost}
+      GUEST_OIDC_PRIVATE_KEY: ${GUEST_OIDC_PRIVATE_KEY:-}
     depends_on:
       canton: { condition: service_healthy }
   gateway:
@@ -58,6 +61,7 @@ services:
       LEDGER_API_URL: http://canton:7575
       GATEWAY_CLIENT_SECRET: ${GATEWAY_CLIENT_SECRET:?set GATEWAY_CLIENT_SECRET}
       GATEWAY_ALLOWED_ORIGINS: ${GATEWAY_ALLOWED_ORIGINS:-*}
+      GUEST_OIDC_ISSUER: ${API_SITE:-http://api.localhost}/oidc
     volumes:
       - gateway-data:/gw/data
     depends_on:

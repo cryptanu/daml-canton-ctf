@@ -12,7 +12,12 @@
 // Everything else — Level0Instance create, SubmitLevel0, Level1 Position
 // create, Settle — goes browser -> wallet -> wallet's own participant.
 
-import { dappSDK, type ListAccountsResult, type Wallet } from '@canton-network/dapp-sdk';
+import {
+  dappSDK,
+  RemoteAdapter,
+  type ListAccountsResult,
+  type Wallet,
+} from '@canton-network/dapp-sdk';
 import {
   CHOICE_SETTLE,
   CHOICE_SUBMIT_LEVEL0,
@@ -55,10 +60,29 @@ export type LiveWalletSession = {
 
 let sdkInitPromise: Promise<void> | null = null;
 
+/**
+ * Gateway offered in the wallet picker. The SDK's built-in list only has a
+ * localhost dev gateway, so hosted builds set VITE_DAMLNAUT_WALLET_URL to the
+ * gateway's dApp API (…/api/v0/dapp). Unset = SDK defaults (local dev).
+ */
+function walletInitOptions(): Parameters<typeof dappSDK.init>[0] {
+  const rpcUrl = import.meta.env.VITE_DAMLNAUT_WALLET_URL?.trim();
+  if (!rpcUrl) return undefined;
+  return {
+    defaultAdapters: [
+      new RemoteAdapter({
+        name: 'Damlnaut wallet',
+        description: 'Hosted Canton wallet. Signs you in as a guest; no account needed.',
+        rpcUrl,
+      }),
+    ],
+  };
+}
+
 /** Idempotent SDK init. Safe to call from every mount. */
 export function initLiveWallet(): Promise<void> {
   if (!sdkInitPromise) {
-    sdkInitPromise = dappSDK.init().catch((err) => {
+    sdkInitPromise = dappSDK.init(walletInitOptions()).catch((err) => {
       sdkInitPromise = null;
       throw err;
     });
