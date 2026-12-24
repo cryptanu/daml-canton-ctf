@@ -24,7 +24,7 @@ Want to add a case? See [CONTRIBUTING.md](CONTRIBUTING.md). Licensed under the
 **Spoilers:** this repository contains the solutions. To solve the cases yourself,
 play in the game and stay out of `daml/Solution*.daml`, `scripts/demo-solve.mts`,
 `src/cases.ts`, `shared/damlnaut.ts`, `server/ledgerContext.ts`, `docs/level-notes.md`,
-`docs/walkthrough.mp4`, the built packages in `packages/` and the git history.
+the built packages in `packages/` and the git history.
 
 ## How it works
 

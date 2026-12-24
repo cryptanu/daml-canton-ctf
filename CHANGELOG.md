@@ -7,6 +7,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 - **No more spoilers.** Cases 1–4 are renamed Settlement Day, Order Book, Prize Vault and The Relayer. The level sources no longer carry comments about the bug, and the case texts, goals, hints and labels no longer point at it. Proofs now record what happened in neutral words, and the verifier decides whether that wins. The explanation still appears in the report after a solve. The Daml package moves to 0.3.1, an upgrade of 0.3.0; flags stay the same. `CONTRIBUTING.md` has the rules for new cases.
+- Removed `docs/walkthrough.mp4`, which showed an old case being solved.
 - Difficulty is shown as a thunderbolt with four fill levels, and the note on what a case is based on is gone.
 - The code pane scrolls on its own while the panel beside it stays in place. Hints pop out on the screen for 10 seconds instead of adding to the page, and "Attempts" is now called "Logs".
 - **Security.** Canton now checks a token on every call to its ledger API and accepts only those the backend signs, so a signed-in guest can act and read as their own party and nobody else's. The game API requires the guest's sign-in and no longer takes a party from the request. Browser calls are limited to the game's own pages (`ALLOWED_ORIGINS`, `GATEWAY_ALLOWED_ORIGINS`). `/api/health` shows only what the page needs; the rest moved to `GET /api/admin/status`. Error replies no longer carry ledger internals. Hosted builds get a content security policy. The gateway image installs from a lockfile and the Canton download is checked against its sha256. See `docs/security.md`. **Deploying needs new variables first:** `LEDGER_JWKS_URL` on `canton` (it refuses to start without it on Railway), `GUEST_OIDC_PRIVATE_KEY` and `ALLOWED_ORIGINS` on `backend`.
@@ -25,7 +26,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `/api/health` now reports Canton reachability and package count.
 - Rate limit on `/api/levels/*` (`RATE_LIMIT_PER_MIN`, default 30) and JSON request logging.
 - Add `@walletconnect/sign-client` + `@walletconnect/types` (optional peers of `@canton-network/dapp-sdk`); without them the production bundle crashed at load with an unresolved import.
-- `scripts/demo-solve.mts`: headless end-to-end solve of Levels 0 and 1; `docs/walkthrough.mp4`: narrated platform walkthrough.
+- `scripts/demo-solve.mts`: headless end-to-end solve of Levels 0 and 1; `docs/walkthrough.mp4`: narrated platform walkthrough (since removed).
 - Upgrade `@canton-network/dapp-sdk` to 1.8.0: 1.4.0 lacked the origin-broadcast handshake that Wallet Gateway 1.12 login waits for, so the gateway popup hung on "Loading networks…".
 - Remove retired stubs; add GitHub Actions typecheck + build.
 
