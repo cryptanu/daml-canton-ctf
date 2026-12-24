@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Schibsted+Grotesk:wght@400..800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
 
 :root {
   color-scheme: light;
@@ -21,8 +21,8 @@
   --tok-type: #0f6b62;
   --tok-string: #9a3b12;
   --tok-comment: #5d6b7e;
-  --sans: 'Schibsted Grotesk', Arial, sans-serif;
-  --mono: 'JetBrains Mono', 'Courier New', monospace;
+  --sans: 'IBM Plex Sans', Arial, sans-serif;
+  --mono: 'IBM Plex Mono', 'Courier New', monospace;
 }
 
 :root[data-theme='dark'] {
@@ -71,14 +71,19 @@ ol {
 h1 {
   font-size: 1.75rem;
   line-height: 1.15;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.015em;
+}
+
+strong,
+b {
+  font-weight: 600;
 }
 
 h2 {
   font-size: 1rem;
   line-height: 1.3;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 a {
@@ -184,7 +189,7 @@ main {
 .brand {
   color: var(--ink);
   font-size: 1.25rem;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: -0.02em;
   text-decoration: none;
 }
@@ -292,9 +297,9 @@ main {
 
 .intro h1 {
   font-size: clamp(2.25rem, 4.5vw, 3.5rem);
-  line-height: 1.02;
-  font-weight: 800;
-  letter-spacing: -0.03em;
+  line-height: 1.08;
+  font-weight: 600;
+  letter-spacing: -0.02em;
 }
 
 .intro p {
@@ -339,7 +344,7 @@ main {
 .case-title {
   display: block;
   font-size: 1.25rem;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.3;
 }
 
@@ -492,7 +497,7 @@ main {
 
 .two-step .step-now {
   color: var(--ink);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .two-step .step-done {
@@ -513,7 +518,7 @@ main {
 .field label {
   padding: 0;
   margin-bottom: 0.5rem;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .option {
@@ -650,7 +655,7 @@ main {
 }
 
 .report-head .solved {
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .report h2 {

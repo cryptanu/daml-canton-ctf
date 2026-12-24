@@ -236,7 +236,7 @@ function Bench({ c, game }: { c: Case; game: Game }) {
             {account !== 'signed-in' && (
               <p className="panel-note">
                 {account === 'waking'
-                  ? 'The ledger sleeps when nobody is playing and takes about half a minute to start. Keep reading.'
+                  ? 'The ledger sleeps when nobody is playing and takes about 20 seconds to start. Keep reading.'
                   : 'Your first move signs you in as a guest. No account or wallet needed.'}
               </p>
             )}

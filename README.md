@@ -6,7 +6,7 @@ verifier contract mints you a flag.
 
 **Play:** [damlnaut.up.railway.app](https://damlnaut.up.railway.app).
 No account or wallet needed; your first move signs you in as a guest. The ledger
-may sleep when nobody is playing and then takes about half a minute to wake.
+may sleep when nobody is playing and then takes about 20 seconds to wake.
 
 Want to add a case? See [CONTRIBUTING.md](CONTRIBUTING.md). Licensed under the
 [MIT License](LICENSE).
