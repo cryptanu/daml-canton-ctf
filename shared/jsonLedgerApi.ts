@@ -69,6 +69,8 @@ export type CreatedEvent = {
   nodeId: number;
   contractId: string;
   templateId: string;
+  /** Name of the package the contract's template belongs to. */
+  packageName?: string;
   contractKey: unknown;
   createArgument: Record<string, unknown>;
   createdEventBlob?: string;

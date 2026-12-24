@@ -18,7 +18,8 @@ Railway builds from GitHub, so nothing local can be mounted:
 - The Canton JAR is downloaded at image build time from the public Canton
   3.4.10 open-source release (it matches `daml.yaml`'s SDK 3.4.10).
 - The DARs are committed under `packages/` (`.gitignore` excepts them). **Rebuild with `./damlw build`, copy into `packages/`, and
-  commit it whenever the Daml sources change.** The backend uploads it at boot.
+  commit it whenever the Daml sources change.** The current one is
+  `packages/damlnaut-1.0.0.dar`. The backend uploads it at boot.
 - There is no `depends_on`: the backend retries until Canton's synchronizer is connected.
 
 ## 1. Push the branch
@@ -66,7 +67,18 @@ GUEST_OIDC_ISSUER=https://<backend-domain>/oidc
 GUEST_OIDC_REDIRECT_ORIGINS=https://<gateway-domain>
 GUEST_OIDC_PRIVATE_KEY=<see below>
 ALLOWED_ORIGINS=https://<your-frontend-origin>
+LEVEL_ANSWERS=<see below>
 ```
+`LEVEL_ANSWERS` holds what wins each level, the flags and the reports. None of it is in
+this repository, and the backend refuses to start without it. The value is base64 of
+`answers.json` from the private solutions repository, checked out at `private/`:
+```bash
+base64 -w0 private/answers.json
+```
+Without access to that repository, fill in a copy of `answers.example.json` and encode
+that. Set the variable before you deploy a version that needs it, seal it, and redeploy
+`backend` after every change to it.
+
 `GUEST_OIDC_PRIVATE_KEY` signs every sign-in and every call the backend makes to
 Canton. Whoever has it controls the ledger: seal the variable and never put it in the
 repository. Without it the backend makes a new key at every start, and
@@ -110,12 +122,20 @@ Expect `canton.reachable: true`, `bootError: null` and `level-0` to `level-4` in
 check `LEDGER_JWKS_URL` and that both services were deployed. If it mentions a missing
 synchronizer, wait and re-check. The backend retries on its own.
 
-Then check the locks and a full play-through from your machine (it creates one guest):
+If the backend does not answer at all, read its log: `The level answers ...` means
+`LEVEL_ANSWERS` is missing or incomplete.
 
-```sh
-BACKEND_URL=https://<backend-domain> GATEWAY_URL=https://<gateway-domain> \
-  npx tsx scripts/demo-solve.mts    # the two ledger checks need the private network; run those from a Railway shell
+Then check the locks and a full play-through (it creates one guest). The script,
+`private/scripts/demo-solve.mts`, is in the private repository and not in the image, and
+it talks to the ledger directly, which only the private network can reach. So copy it
+into the running `backend` container and run it there **[verify]**:
+
+```bash
+railway ssh --service backend "mkdir -p private/scripts && echo $(base64 -w0 private/scripts/demo-solve.mts) | base64 -d > private/scripts/demo-solve.mts"
+railway ssh --service backend "BACKEND_URL=https://<backend-domain> GATEWAY_URL=https://<gateway-domain> npx tsx private/scripts/demo-solve.mts"
 ```
+
+The copy is gone after the next deploy. Then check the gateway and the operator routes:
 
 ```sh
 curl -s -o /dev/null -w "%{http_code}\n" https://<gateway-domain>/login/              # 200
@@ -167,7 +187,7 @@ The old layout ran `postgres` as its own service. To move without losing the led
    set `LEDGER_SAFETY_COPY=1` on `canton` for the first deploy in step 6. It copies the
    database to a folder beside it before Postgres opens it. Once step 7 passes, set it
    to `remove`, deploy `canton` again, and delete the variable.
-2. Set `GUEST_OIDC_PRIVATE_KEY` and `ALLOWED_ORIGINS` on `backend`, and `LEDGER_JWKS_URL` on `canton`.
+2. Set `GUEST_OIDC_PRIVATE_KEY`, `ALLOWED_ORIGINS` and `LEVEL_ANSWERS` on `backend`, and `LEDGER_JWKS_URL` on `canton`.
 3. Give `canton` its own literal `POSTGRES_PASSWORD` (the current value).
 4. Stop `canton`, then `postgres`. Two Postgres servers must never share the volume.
 5. Move the volume to `canton` at `/var/lib/postgresql/data`. Railway then redeploys
@@ -182,7 +202,7 @@ The old layout ran `postgres` as its own service. To move without losing the led
 | Task | How |
 |---|---|
 | Logs | Railway service -> Deployments -> View logs |
-| Add/update a level | Rebuild the DAR, commit `packages/*.dar`, push; `backend` redeploys and re-uploads. Or POST `/api/admin/packages` after the DAR is in the image |
+| Add/update a level | Update `LEVEL_ANSWERS` on `backend` first: a new level without its entry stops the backend from starting. Then rebuild the DAR, commit `packages/*.dar`, push; `backend` redeploys and re-uploads. Or POST `/api/admin/packages` after the DAR is in the image |
 | Restart | Redeploy the service. Restarting `canton` is safe: state lives on its volume |
 | Backups | Back up the `canton` volume and `gateway` volume. Use Railway's volume backups if available **[verify]**, plus `pg_dumpall` from a shell |
 | Wipe | Deleting the `canton` volume deletes the ledger, parties and flags |

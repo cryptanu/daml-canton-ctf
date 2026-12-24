@@ -14,6 +14,8 @@ current console/docs. Server type names and prices are deliberately not quoted.
 - A domain you control. Two names: `api.<domain>` and `wallet.<domain>`.
 - Your laptop with the repo, `./damlw build` working, and the Canton JAR
   (`~/.daml/sdk/3.4.10/canton/canton.jar`).
+- The level answers: `answers.json` from the private solutions repository, checked out at
+  `private/`, or your own filled-in copy of `answers.example.json`.
 - An SSH key pair.
 
 ## 1. Choose the server
@@ -75,13 +77,16 @@ Reconnect as `deploy` and check `docker compose version`.
 
 ## 5. Ship the code
 
-Build the DAR locally (the backend image bakes `.daml/dist/*.dar`), then copy.
+Build the DAR locally (the backend image bakes `.daml/dist/*.dar`), then copy. The build
+writes `damlnaut-1.0.0.dar`. Delete any `daml-canton-ctf-*.dar` left in `.daml/dist/` by an
+older checkout first: those contain the old solutions and would be uploaded too.
 From your laptop, in the repo root:
 
 ```sh
 ./damlw build
 rsync -az --delete \
   --exclude node_modules --exclude dist --exclude .git --exclude log \
+  --exclude private --exclude answers.local.json \
   --exclude 'deploy/hosted/.env' --exclude scratchpad.md --exclude CLAUDE.md \
   ./ deploy@<SERVER_IP>:~/damlnaut/
 ssh deploy@<SERVER_IP> 'mkdir -p ~/canton'
@@ -91,6 +96,12 @@ rsync -avP ~/.daml/sdk/3.4.10/canton/canton.jar deploy@<SERVER_IP>:~/canton/cant
 The JAR is 300 MB and is not part of the repo. Do not commit it.
 
 ## 6. Configure secrets
+
+On your laptop, print the value for `LEVEL_ANSWERS`. The backend refuses to start without it:
+
+```bash
+base64 -w0 private/answers.json
+```
 
 On the server:
 
@@ -106,6 +117,7 @@ WALLET_SITE=wallet.<domain>
 HTTP_PORT=80
 HTTPS_PORT=443
 GATEWAY_ALLOWED_ORIGINS=https://<your-vercel-frontend-domain>
+LEVEL_ANSWERS=<the value printed on your laptop>
 EOF
 chmod 600 .env
 ```
@@ -141,13 +153,27 @@ curl -s -o /dev/null -w "%{http_code}\n" -H 'Authorization: Bearer <ADMIN_TOKEN>
 curl -s -o /dev/null -w "%{http_code}\n" https://api.<domain>/api/admin/packages  # 401
 ```
 
-Full solve from inside the stack (repo's own test, no wallet needed):
+Full solve from inside the stack (no wallet needed). The script is in the private
+repository and not in the image, so copy it in first. From your laptop:
 
-```sh
+```bash
+scp private/scripts/demo-solve.mts deploy@<SERVER_IP>:~/demo-solve.mts
+```
+
+On the server:
+
+```bash
+docker compose -p damlnaut exec -T backend mkdir -p private/scripts
+docker compose -p damlnaut cp ~/demo-solve.mts backend:/app/private/scripts/demo-solve.mts
 docker compose -p damlnaut exec -T \
   -e DAML_JSON_API_URL=http://canton:7575 -e BACKEND_URL=http://localhost:8787 \
-  backend npx tsx scripts/demo-solve.mts
+  -e GATEWAY_URL=https://wallet.<domain> \
+  backend npx tsx private/scripts/demo-solve.mts
+rm ~/demo-solve.mts
 ```
+
+`GATEWAY_URL` must match the backend's `GUEST_OIDC_REDIRECT_ORIGINS`, which Compose takes
+from `WALLET_SITE`. The copy in the container is gone once the container is recreated.
 
 Expect `all five flags captured; every control and every locked door held`.
 
@@ -190,7 +216,7 @@ For a public link, replace the self-signed IdP with a real OIDC provider first.
 |---|---|
 | Logs | `docker compose -p damlnaut logs -f --tail 100 <service>` |
 | Restart one service | `docker compose -p damlnaut restart backend` |
-| Add or update a level | Rebuild DAR locally, rsync, `docker compose ... up -d --build backend`, or `POST /api/admin/packages` with the DAR in `packages/` |
+| Add or update a level | Update `LEVEL_ANSWERS` in `.env` first, rebuild DAR locally, rsync, `docker compose ... up -d --build backend`, or `POST /api/admin/packages` with the DAR in `packages/` |
 | Update code | rsync again, then `up -d --build` |
 | Stop (keeps data) | `docker compose -p damlnaut down` |
 | Wipe everything | `docker compose -p damlnaut down -v` (destroys ledger, parties, flags) |

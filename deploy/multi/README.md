@@ -21,17 +21,19 @@ multi-operator / multi-JVM topology.
 > **Local demonstrations only.** This stack runs Canton without ledger auth, and the
 > backend reads the curator's whole contract list here, which Canton caps at 200
 > contracts. It has not been re-run since the game moved to curator-signed fixtures
-> and signed-in API calls (package 0.3.0).
+> and signed-in API calls, or since the package became `damlnaut` 1.0.0.
 
 ## Run
 
 ```sh
-./damlw build   # DAR is committed under packages/, rebuild if Daml changes
+./damlw build   # packages/damlnaut-1.0.0.dar is committed; rebuild and copy it there if Daml changes
 docker compose -p dmulti -f deploy/multi/compose.yaml --env-file <env> up -d --build
 ```
 
-`<env>` needs `POSTGRES_PASSWORD`, `ADMIN_TOKEN`, `GATEWAY_CLIENT_SECRET` and
-`REPO_ROOT` (absolute repo path). On macOS Docker cannot bind-mount `~/Documents`;
+`<env>` needs `POSTGRES_PASSWORD`, `ADMIN_TOKEN`, `GATEWAY_CLIENT_SECRET`,
+`LEVEL_ANSWERS` and `REPO_ROOT` (absolute repo path). `LEVEL_ANSWERS` is the output of
+`base64 -w0 private/answers.json`, or of the same command on a filled-in copy of
+`answers.example.json`; the backend refuses to start without it. On macOS Docker cannot bind-mount `~/Documents`;
 this stack mounts nothing from the repo (everything is baked into images), so it
 can run from anywhere, but keep the compose + env outside protected folders.
 

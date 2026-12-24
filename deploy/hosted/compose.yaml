@@ -55,6 +55,7 @@ services:
       GUEST_OIDC_REDIRECT_ORIGINS: ${WALLET_SITE:-http://wallet.localhost}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
       GUEST_OIDC_PRIVATE_KEY: ${GUEST_OIDC_PRIVATE_KEY:?set GUEST_OIDC_PRIVATE_KEY}
+      LEVEL_ANSWERS: ${LEVEL_ANSWERS:?set LEVEL_ANSWERS}
     depends_on:
       canton: { condition: service_healthy }
   gateway:

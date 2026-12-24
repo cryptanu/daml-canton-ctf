@@ -7,7 +7,15 @@
 //   Vite frontend                  : http://localhost:5173
 
 export const DAML_JSON_API_URL_DEFAULT = 'http://localhost:7575';
-export const DAMLNAUT_PACKAGE_NAME = 'daml-canton-ctf';
+export const DAMLNAUT_PACKAGE_NAME = 'damlnaut';
+
+/**
+ * Contracts of the package the game was first played on are still on the
+ * ledger. Only its flags still count; everything else is matched to the
+ * current package by name.
+ */
+export const inCurrentPackage = (event: { packageName?: string }): boolean =>
+  event.packageName === DAMLNAUT_PACKAGE_NAME;
 export const DAMLNAUT_ISSUER_HINT = 'damlnaut-issuer';
 export const DAMLNAUT_PLAYER_HINT_PREFIX = 'damlnaut-player';
 export const DAMLNAUT_NETWORK_ID = 'canton-localnet';
@@ -31,13 +39,9 @@ export const CHOICE_ISSUE_FLAG = 'IssueFlag';
 
 // -------- Level 0: bare proof --------
 export const LEVEL0_LEVEL_TAG = 'level-0';
-export const LEVEL0_EXPECTED_PROOF = 'level-0-submitted';
-export const LEVEL0_FLAG_VALUE = 'flag{daml_localnet_lvl0_ok}';
 
 // -------- Level 1: Settlement Day --------
 export const LEVEL1_LEVEL_TAG = 'level-1';
-export const LEVEL1_EXPECTED_PROOF = 'profit:99.0';
-export const LEVEL1_FLAG_VALUE = 'flag{market_rebound}';
 export const LEVEL1_MARKET_ALPHA_SYMBOL = 'ALPHA';
 export const LEVEL1_MARKET_ALPHA_PRICE = '1.0';
 export const LEVEL1_MARKET_BETA_SYMBOL = 'BETA';
@@ -55,8 +59,6 @@ export const MOD_LEVEL2 = 'Damlnaut.Level2';
 export const ENT_ORDER = 'Order';
 export const CHOICE_TAKE = 'Take';
 export const LEVEL2_LEVEL_TAG = 'level-2';
-export const LEVEL2_EXPECTED_PROOF = 'filled@80.0';
-export const LEVEL2_FLAG_VALUE = 'flag{stale_order_filled}';
 /** Orders the curator seeds. `expiresInMinutes` counts from the time of seeding. */
 export const LEVEL2_ORDER_CONFIGS = [
   { label: 'SELL-105', price: '105.0', expiresInMinutes: 7 * 24 * 60 },
@@ -71,8 +73,6 @@ export const ENT_PRIZE_VAULT = 'PrizeVault';
 export const CHOICE_SPLIT = 'Split';
 export const CHOICE_BUY = 'Buy';
 export const LEVEL3_LEVEL_TAG = 'level-3';
-export const LEVEL3_EXPECTED_PROOF = 'vault-bought';
-export const LEVEL3_FLAG_VALUE = 'flag{negative_remainder}';
 export const LEVEL3_ISSUED_AMOUNT = '100.0';
 export const LEVEL3_VAULT_PRICE = '250.0';
 
@@ -83,8 +83,6 @@ export const ENT_CREDIT = 'Credit';
 export const ENT_RECEIPT = 'Receipt';
 export const CHOICE_DELIVER = 'Deliver';
 export const LEVEL4_LEVEL_TAG = 'level-4';
-export const LEVEL4_EXPECTED_PROOF = 'credit-minted';
-export const LEVEL4_FLAG_VALUE = 'flag{forged_callback}';
 /** The message the panel starts with (JSON Ledger API v2 encoding of the Daml Message record). */
 export const LEVEL4_DEFAULT_MESSAGE = {
   source: 'ethereum',
@@ -92,22 +90,24 @@ export const LEVEL4_DEFAULT_MESSAGE = {
   callback: { tag: 'LogReceipt', value: {} },
 } as const;
 
-// Canonical list of levels whose FlagIssuer contract the backend seeds
-// on boot. Adding a level is: append here, add a Level<N>.daml file,
-// add /api/levels/N/* endpoints.
+// Every level the backend seeds a FlagIssuer contract for. Adding a level is:
+// append here, add a Level<N>.daml file and /api/levels/N/* endpoints, and add
+// its entry to the private level answers (see server/answers.ts).
+export const LEVEL_TAGS = [LEVEL0_LEVEL_TAG, LEVEL1_LEVEL_TAG, LEVEL2_LEVEL_TAG, LEVEL3_LEVEL_TAG, LEVEL4_LEVEL_TAG] as const;
+
 export type LevelIssuerConfig = {
   level: string;
   expectedProof: string;
   flagValue: string;
 };
 
-export const LEVEL_ISSUER_CONFIGS: readonly LevelIssuerConfig[] = [
-  { level: LEVEL0_LEVEL_TAG, expectedProof: LEVEL0_EXPECTED_PROOF, flagValue: LEVEL0_FLAG_VALUE },
-  { level: LEVEL1_LEVEL_TAG, expectedProof: LEVEL1_EXPECTED_PROOF, flagValue: LEVEL1_FLAG_VALUE },
-  { level: LEVEL2_LEVEL_TAG, expectedProof: LEVEL2_EXPECTED_PROOF, flagValue: LEVEL2_FLAG_VALUE },
-  { level: LEVEL3_LEVEL_TAG, expectedProof: LEVEL3_EXPECTED_PROOF, flagValue: LEVEL3_FLAG_VALUE },
-  { level: LEVEL4_LEVEL_TAG, expectedProof: LEVEL4_EXPECTED_PROOF, flagValue: LEVEL4_FLAG_VALUE },
-];
+/** Shown after a solve. The backend sends it only to a guest who holds the flag. */
+export type CaseReport = {
+  rootCause: string;
+  /** Lines of Daml that close the hole; empty when there was nothing to fix. */
+  fix: string[];
+  lesson: string;
+};
 
 // Template-id builder. Daml 3.4's JSON Ledger API accepts package-name
 // references of the form `#<packageName>:<Module>:<Entity>`.
@@ -253,4 +253,6 @@ export type VerifyLevelResponse = {
   flag: FlagRecord | null;
   verified: boolean;
   message: string;
+  /** Present once the guest holds the flag for this level. */
+  report: CaseReport | null;
 };

@@ -1,38 +1,31 @@
+<!--
+This repository is public. Do not put the flaw, the fix, the winning move or proof, the flag
+or the report text anywhere in this PR: not in the code, comments, description, commit
+messages or screenshots. They go to the maintainers privately (CONTRIBUTING section 8).
+-->
+
 ## Summary
 
 <!-- Imperative title above, e.g. "Add Level 5: Night Shift". One sentence on what this PR does. -->
 
-## What the level teaches
+## The level
 
-<!-- One sentence a player could repeat. Difficulty: 1 to 4. -->
+<!-- What the system in the level is for, as a player sees it before solving. Difficulty: 1 to 4. -->
 
-## Bug class and source
+## Private material
 
-<!-- The flaw, and where the pattern comes from (audit, curriculum section, your own find). Credit sources. -->
+<!-- Tick what you have ready. Do not paste any of it. A maintainer will arrange a private channel. -->
 
-## How to win
-
-<!-- One paragraph. The full solution belongs in daml/SolutionLevelN.daml, not here (the repo is public). -->
-
-## Control case
-
-<!-- A plausible wrong attempt and what it produces (a non-winning proof). -->
-
-## The fix
-
-<!-- The change that closes the bug. -->
-
-## Evidence
-
-- [ ] `./damlw test` output pasted (win passes, controls do not win)
-- [ ] Exploit shown working against a real ledger (script output or UI screenshot)
-- [ ] Fix applied locally and the exploit then fails
-- [ ] Control case result shown
+- [ ] I have the solution tests, the answers entry and the level notes, and have sent them to the maintainers privately or am holding them until a maintainer arranges a channel
+- [ ] The solution tests pass: the exploit wins and every control does not
+- [ ] The exploit works against a real ledger
+- [ ] With the fix applied locally, the exploit fails
 
 ## Checklist
 
 - [ ] One level per PR; no unrelated changes
-- [ ] `./damlw build` run and the rebuilt DAR is committed under `packages/`
+- [ ] `./damlw build` passes and the rebuilt `damlnaut-<version>.dar` is committed under `packages/`
+- [ ] No solution, winning proof, flag, report text or note on the flaw in the code, comments, commits, description or screenshots
 - [ ] `npm run typecheck` and `npm run build` pass
 - [ ] Every wallet command uses a unique command id (`nonce()`)
 - [ ] Consuming choices handled in the UI; bootstrap endpoints idempotent
@@ -42,4 +35,4 @@
 
 ## Screenshots
 
-<!-- The level in the UI. Include dark mode if you changed styles. -->
+<!-- The level in the UI, before it is solved. No winning move, Logs entry or report. Include dark mode if you changed styles. -->

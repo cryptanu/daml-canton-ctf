@@ -26,8 +26,18 @@ holds the private key controls the ledger, so it lives only in that variable.
   opened through the curator's `Market`.
 - The backend only counts contracts the curator signed, and `IssueFlag` checks
   the proof's fields on the ledger.
-- `daml/Solution*.daml` holds `submitMustFail` tests for creating these contracts
-  directly.
+- The solution tests hold `submitMustFail` cases for creating these contracts
+  directly. They are in the private repository, under `private/daml/daml/` when it is
+  checked out.
+
+## Where the answers are
+
+- The winning proofs, the flag values and the reports are not in this repository or in
+  the page. The backend loads them at start (`server/answers.ts`) from `LEVEL_ANSWERS`,
+  or from a file, and refuses to start without them.
+- A report leaves the backend only in the reply to `POST /api/levels/N/verify`, and only
+  when the guest holds the flag for that level.
+- Treat `LEVEL_ANSWERS` as a secret: seal the variable and keep it out of logs.
 
 ## What stops one player acting for another
 
@@ -40,8 +50,9 @@ holds the private key controls the ledger, so it lives only in that variable.
   listed in `GATEWAY_ALLOWED_ORIGINS` and `ALLOWED_ORIGINS`. One-click sign-in
   runs only for a page on that list.
 
-`scripts/demo-solve.mts` checks the locked doors on a running stack: no token,
-a tampered token, and a guest asking for an operator-only request.
+`private/scripts/demo-solve.mts` (in the private repository) checks the locked doors
+on a running stack: no token, a tampered token, and a guest asking for an
+operator-only request.
 
 ## Known gaps
 
@@ -54,8 +65,12 @@ a tampered token, and a guest asking for an operator-only request.
 - **Shared participant.** All players are on one participant run by the operator,
   and the gateway holds their keys. A guest cannot read another's contracts, but
   the operator can read everything.
-- **Flags are public.** The flag strings are in this repository. Only the `Flag`
-  contract on the ledger proves a solve.
+- **Old answers are in the git history.** Commits from before the answers were made
+  private still contain the solutions, the flag strings and the report text, unless the
+  history is rewritten. Knowing a flag string proves nothing: only the `Flag` contract
+  on the ledger proves a solve.
+- **The contracts are public.** Players have to read them, so anyone can work out an
+  answer from the source and publish it.
 - **Framing.** The content security policy is written into the page, where
   `frame-ancestors` has no effect. The page signs nothing itself (the wallet window
   does, and it forbids framing), but set `X-Frame-Options: DENY` at the host if you can.

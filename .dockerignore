@@ -11,3 +11,5 @@ docs
 scratchpad.md
 CLAUDE.md
 .env*
+private
+answers.local.json

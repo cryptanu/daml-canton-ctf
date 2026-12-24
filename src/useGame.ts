@@ -6,6 +6,7 @@ import {
   LEVEL1_OPEN_MARKET_SYMBOL,
   type BootstrapLevelResponse,
   type LedgerRecord,
+  type CaseReport,
   type VerifyLevelResponse,
 } from '../shared/damlnaut';
 import { getApiBase, postJson, SignedOutError } from './api';
@@ -35,6 +36,8 @@ export type CaseState = {
   loaded: boolean;
   attempts: Attempt[];
   flag: string | null;
+  /** Arrives from the backend once the flag is held; never bundled with the page. */
+  report: CaseReport | null;
   error: string | null;
 };
 
@@ -46,7 +49,7 @@ export type Move = {
 
 export type Account = 'waking' | 'restoring' | 'signed-out' | 'signing-in' | 'signed-in';
 
-const EMPTY: CaseState = { phase: 'idle', contracts: [], loaded: false, attempts: [], flag: null, error: null };
+const EMPTY: CaseState = { phase: 'idle', contracts: [], loaded: false, attempts: [], flag: null, report: null, error: null };
 
 // Attempts are not on the ledger, so remember them per player in this browser.
 // The key changes when labels or proof texts do, so that a returning player
@@ -238,7 +241,7 @@ export function useGame() {
         const detail = outcome.proof.payload.proof;
         if (verify.verified) {
           record({ result: 'accepted', detail });
-          patch(c.tag, () => ({ flag: verify.flag?.payload.value ?? null }));
+          patch(c.tag, () => ({ flag: verify.flag?.payload.value ?? null, report: verify.report }));
           return true;
         }
         record({ result: 'rejected', detail });
@@ -259,6 +262,20 @@ export function useGame() {
     }
   };
 
+  /** Fetch the report for a case solved on an earlier visit. */
+  const loadReport = async (c: Case) => {
+    if (!session) return;
+    try {
+      const path = `/api/levels/${c.num}/verify`;
+      const verify = await postJson<VerifyLevelResponse>(path, session.ledger.snapshot.accessToken);
+      if (verify.report) patch(c.tag, () => ({ report: verify.report }));
+      else patch(c.tag, () => ({ error: 'The report for this case could not be loaded.' }));
+    } catch (error) {
+      expire(error);
+      patch(c.tag, () => ({ error: errorMessage(error) }));
+    }
+  };
+
   return {
     account,
     accountError,
@@ -269,6 +286,7 @@ export function useGame() {
     signOut,
     open,
     play,
+    loadReport,
   };
 }
 

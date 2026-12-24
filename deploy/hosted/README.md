@@ -9,11 +9,25 @@ Not verified: a public VM, real DNS/TLS, a browser wallet through Caddy.
 ## Run
 
 ```sh
-./damlw build                              # the backend image bakes .daml/dist/*.dar
-cp deploy/hosted/.env.example deploy/hosted/.env   # fill in secrets, CANTON_JAR
+./damlw build                              # writes damlnaut-1.0.0.dar; the backend image bakes .daml/dist/*.dar
+cp deploy/hosted/.env.example deploy/hosted/.env   # fill in secrets, LEVEL_ANSWERS, CANTON_JAR
 docker compose -p damlnaut -f deploy/hosted/compose.yaml \
   --env-file deploy/hosted/.env up -d --build
 ```
+
+`LEVEL_ANSWERS` holds what wins each level, the flags and the reports. They are not in
+this repository, and the backend refuses to start without them. Use the output of:
+
+```bash
+base64 -w0 private/answers.json    # from the private solutions repository
+```
+
+Without access to that repository, fill in a copy of `answers.example.json` and encode
+that. To mount a file into the `backend` container instead, set `LEVEL_ANSWERS_FILE` to its
+path there and remove the `LEVEL_ANSWERS` line from `compose.yaml`.
+
+Delete any `daml-canton-ctf-*.dar` left in `.daml/dist/` by an older checkout before you
+build the image: those contain the old solutions and would be uploaded too.
 
 Docker Desktop on macOS cannot bind-mount files under `~/Documents` (TCC).
 If you hit `operation not permitted`, copy `compose.yaml init.sql storage.conf
@@ -28,7 +42,8 @@ on PATH if `docker-credential-desktop` is not found.
 
 ## What the backend does at boot
 
-Retries until Canton has a connected synchronizer, uploads the DAR, allocates
+Loads the level answers and exits if they are missing or incomplete. Then it retries
+until Canton has a connected synchronizer, uploads the DAR, allocates
 the issuer, seeds one FlagIssuer per level and creates the `damlnaut-user`
 participant user the gateway grants party rights to.
 

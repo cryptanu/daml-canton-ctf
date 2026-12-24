@@ -15,6 +15,7 @@ import {
   ENT_FLAG_PROOF,
   MOD_FLAG_ISSUER,
   byPackageName,
+  inCurrentPackage,
   templateId,
   type FlagPayload,
   type FlagProofRecord,
@@ -151,6 +152,7 @@ function pickPrimary(accounts: ListAccountsResult): Wallet | null {
 type CreatedEvent = {
   contractId: string;
   templateId: string;
+  packageName?: string;
   createArgument: Record<string, unknown>;
 };
 
@@ -234,6 +236,7 @@ export class DamlnautLiveLedger {
     const proofsFor = async () =>
       (await this.activeContractsForSelf()).filter(
         (e) =>
+          inCurrentPackage(e) &&
           matchesTemplateIdBrowser(e.templateId, proofTid) &&
           (e.createArgument.solver as string) === this.party &&
           (e.createArgument.level as string) === level,

@@ -25,10 +25,6 @@ export type Case = {
   hints: string[];
   fileName: string;
   code: string;
-  // Shown only after the case is solved.
-  rootCause: string;
-  fix: string[];
-  lesson: string;
 };
 
 export const CASES: Case[] = [
@@ -48,9 +44,6 @@ export const CASES: Case[] = [
     ],
     fileName: 'Level0.daml',
     code: level0Source,
-    rootCause: 'There was nothing to break. You signed one transaction and the verifier accepted your proof.',
-    fix: [],
-    lesson: 'A choice runs with the authority of its controller and the contract’s signatories. Every case is played through choices like this one.',
   },
   {
     num: 1,
@@ -69,9 +62,6 @@ export const CASES: Case[] = [
     ],
     fileName: 'Level1.daml',
     code: level1Source,
-    rootCause: 'Settle takes the closing market from the caller and never checks that it is the one the position was opened on. A position opened on ALPHA at 1.0 could close at the 100.0 price of BETA, for a profit it never earned.',
-    fix: ['assertMsg "WRONG_MARKET" (marketCid == market)'],
-    lesson: 'Treat every contract ID a caller supplies as untrusted input.',
   },
   {
     num: 2,
@@ -90,9 +80,6 @@ export const CASES: Case[] = [
     ],
     fileName: 'Level2.daml',
     code: level2Source,
-    rootCause: 'Every order has an expiresAt, but Take never checks the time at all. SELL-80 had expired before you saw it, and it still filled at its old price.',
-    fix: ['now <- getTime', 'assertMsg "ORDER_EXPIRED" (now < expiresAt)'],
-    lesson: 'A deadline stored on a contract does nothing by itself. Every choice that depends on it must check it.',
   },
   {
     num: 3,
@@ -111,9 +98,6 @@ export const CASES: Case[] = [
     ],
     fileName: 'Level3.daml',
     code: level3Source,
-    rootCause: 'Split accepts any amount, even one larger than the holding or below zero. The two halves still add up to 100.0, but one of them is worth more than everything you were issued.',
-    fix: ['ensure amount > 0.0'],
-    lesson: 'Conserving the total is not enough. Check each amount.',
   },
   {
     num: 4,
@@ -133,9 +117,6 @@ export const CASES: Case[] = [
     ],
     fileName: 'Level4.daml',
     code: level4Source,
-    rootCause: 'Deliver runs whatever callback the message names, with the curator’s authority. The relayer writes the message, so the relayer decides what the curator signs.',
-    fix: ['assertMsg "CALLBACK_NOT_ALLOWED" (message.callback == LogReceipt)'],
-    lesson: 'A narrow role must not choose what a wider authority does.',
   },
 ];
 

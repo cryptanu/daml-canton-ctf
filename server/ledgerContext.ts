@@ -3,6 +3,7 @@ import path from 'node:path';
 import { JsonApiClient, type CreatedEvent } from '../shared/jsonLedgerApi.js';
 import { serviceToken } from './keys.js';
 import {
+  inCurrentPackage,
   CHOICE_ISSUE_FLAG,
   DAML_JSON_API_URL_DEFAULT,
   DAMLNAUT_ISSUER_HINT,
@@ -27,7 +28,6 @@ import {
   LEVEL3_LEVEL_TAG,
   LEVEL3_VAULT_PRICE,
   LEVEL4_LEVEL_TAG,
-  LEVEL_ISSUER_CONFIGS,
   MOD_FLAG_ISSUER,
   MOD_LEVEL0,
   MOD_LEVEL1,
@@ -37,6 +37,7 @@ import {
   templateId,
   type LevelIssuerConfig,
 } from '../shared/damlnaut.js';
+import { LEVEL_ISSUER_CONFIGS } from './answers.js';
 
 // The ledger user the backend acts as. Canton creates `participant_admin`
 // itself; the backend needs its admin rights to create guests and upload
@@ -439,7 +440,13 @@ export class LedgerContext {
    */
   private async curatedFor(player: string, issuer: string, options?: { atOffset?: number }): Promise<CreatedEvent[]> {
     const events = await this.client.activeContractsFor(this.playerClient ? issuer : player, options);
-    return events.filter((event) => event.signatories?.includes(issuer));
+    const flagTid = templateId(MOD_FLAG_ISSUER, ENT_FLAG);
+    return events.filter(
+      (event) =>
+        event.signatories?.includes(issuer) &&
+        // A flag earned on the earlier package still stands.
+        (inCurrentPackage(event) || matchesTemplateId(event.templateId, flagTid)),
+    );
   }
 
   async verifyLevel(level: Level, solver: string): Promise<VerifyOutcome> {

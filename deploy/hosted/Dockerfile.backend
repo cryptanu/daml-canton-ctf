@@ -6,7 +6,6 @@ RUN npm ci
 COPY tsconfig.json ./
 COPY server ./server
 COPY shared ./shared
-COPY scripts/demo-solve.mts ./scripts/demo-solve.mts
 COPY .daml/dist/*.dar ./packages/
 ENV PORT=8787 DAR_DIRS=packages
 EXPOSE 8787

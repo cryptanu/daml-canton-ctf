@@ -25,10 +25,11 @@ Want to add a case? See [CONTRIBUTING.md](CONTRIBUTING.md). Licensed under the
 | 3 | Prize Vault | Medium |
 | 4 | The Relayer | Hard |
 
-**Spoilers:** this repository contains the solutions. To solve the cases yourself,
-play in the game and stay out of `daml/Solution*.daml`, `scripts/demo-solve.mts`,
-`src/cases.ts`, `shared/damlnaut.ts`, `server/ledgerContext.ts`, `docs/level-notes.md`,
-the built packages in `packages/` and the git history.
+**Spoilers:** the winning moves, the flags and the reports are not in this repository
+or in the page. The backend loads them from private configuration and sends a report
+only to a guest who holds that case's flag. The contracts are public, because reading
+them is the game. Older commits in the git history still contain the solutions, so stay
+out of them if you want to solve the cases yourself.
 
 ## How it works
 
@@ -57,7 +58,18 @@ asking. See [docs/security.md](docs/security.md).
 
 The full stack, wallet included, runs with Docker: see
 [deploy/hosted/README.md](deploy/hosted/README.md). For UI work with
-`npm run dev` (backend on 8787, Vite on 5173), point the page at a running stack:
+`npm run dev` (backend on 8787, Vite on 5173), point the page at a running stack.
+
+The backend does not start without the level answers. Copy the example and fill it in,
+or, if you have access to the private solutions repository, use its `answers.json`:
+
+```bash
+cp answers.example.json answers.local.json    # git ignores the copy
+```
+
+With the placeholders left in, the backend starts and the cases can be played, but no
+move wins. `LEVEL_ANSWERS` (the JSON, or base64 of it) and `LEVEL_ANSWERS_FILE` (a path)
+take the place of the local file when set. Then:
 
 ```sh
 npm install
@@ -73,32 +85,39 @@ npm run dev
 
 ```sh
 npm run typecheck
-npm run ctf:test    # Daml Script: every exploit, and controls that must not win
+npm run ctf:test    # builds the contract package, and runs the solution tests if you have them
 ```
 
-`scripts/demo-solve.mts` signs in as a guest and solves every case against a
-running stack. It also checks that the wrong moves lose and that the ledger and
-the game API refuse callers who are not signed in.
+The solution tests live in a separate private repository, for maintainers. Checked out
+at `private/` (git ignores it), it adds two things:
+
+- `private/daml/`: Daml Script tests of every exploit, and of controls that must not
+  win. `npm run ctf:test` runs them when the folder is there.
+- `private/scripts/demo-solve.mts`: signs in as a guest and solves every case against a
+  running stack. It also checks that the wrong moves lose and that the ledger and the
+  game API refuse callers who are not signed in. Run it from the repository root with
+  `npx tsx private/scripts/demo-solve.mts`.
 
 ## Files
 
 ```text
 daml/Damlnaut/LevelN.daml        the contracts players read, without notes on the bug
 daml/Damlnaut/FlagIssuer.daml    proof, flag and verifier contracts
-daml/Solution*.daml              scripted exploits and controls (spoilers)
 packages/                        built DARs, uploaded by the backend at boot
 
-src/cases.ts                     case text, hints and reports (spoilers)
+src/cases.ts                     case text and hints, shown before a solve
 src/ui/Moves.tsx                 the attack panel of each case
 src/useGame.ts                   player session and the sign-then-verify flow
 src/canton/liveWallet.ts         wallet and ledger access
 src/main.tsx, src/styles.css     pages and visual system
 
 server/ledgerContext.ts          curator party, seeding and verification
+server/answers.ts                loads the private answers: winning proofs, flags, reports
 server/app.ts                    HTTP API
 server/guestOidc.ts              guest sign-in for the wallet gateway
 server/keys.ts                   the signing key that Canton and the API trust
 shared/damlnaut.ts               constants and types used by both sides
+answers.example.json             the shape of the answers file, with placeholders
 deploy/railway/                  what production runs (docs/railway-runbook.md)
 ```
 
@@ -132,7 +151,7 @@ Deploy:
 ```sh
 # 1. Local: keep the sandbox running.
 ./damlw build
-canton sandbox --json-api-port 7575 --dar packages/daml-canton-ctf-0.3.1.dar
+canton sandbox --json-api-port 7575 --dar packages/damlnaut-1.0.0.dar
 
 # 2. New terminal: tunnel Canton to a public HTTPS URL.
 ngrok http 7575
@@ -141,6 +160,7 @@ ngrok http 7575
 # 3. Deploy.
 vercel                        # first push, sets up the project
 vercel env add DAML_JSON_API_URL   # paste the ngrok URL
+vercel env add LEVEL_ANSWERS       # base64 of the answers JSON
 vercel --prod                 # publish
 ```
 

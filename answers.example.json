@@ -1,0 +1,57 @@
+{
+  "level-0": {
+    "expectedProof": "<the proof text the winning move records>",
+    "flagValue": "flag{...}",
+    "report": {
+      "rootCause": "<what was wrong>",
+      "fix": [
+        "<a line of Daml that closes the hole>"
+      ],
+      "lesson": "<the one-line takeaway>"
+    }
+  },
+  "level-1": {
+    "expectedProof": "<the proof text the winning move records>",
+    "flagValue": "flag{...}",
+    "report": {
+      "rootCause": "<what was wrong>",
+      "fix": [
+        "<a line of Daml that closes the hole>"
+      ],
+      "lesson": "<the one-line takeaway>"
+    }
+  },
+  "level-2": {
+    "expectedProof": "<the proof text the winning move records>",
+    "flagValue": "flag{...}",
+    "report": {
+      "rootCause": "<what was wrong>",
+      "fix": [
+        "<a line of Daml that closes the hole>"
+      ],
+      "lesson": "<the one-line takeaway>"
+    }
+  },
+  "level-3": {
+    "expectedProof": "<the proof text the winning move records>",
+    "flagValue": "flag{...}",
+    "report": {
+      "rootCause": "<what was wrong>",
+      "fix": [
+        "<a line of Daml that closes the hole>"
+      ],
+      "lesson": "<the one-line takeaway>"
+    }
+  },
+  "level-4": {
+    "expectedProof": "<the proof text the winning move records>",
+    "flagValue": "flag{...}",
+    "report": {
+      "rootCause": "<what was wrong>",
+      "fix": [
+        "<a line of Daml that closes the hole>"
+      ],
+      "lesson": "<the one-line takeaway>"
+    }
+  }
+}

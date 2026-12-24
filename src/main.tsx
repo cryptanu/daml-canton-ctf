@@ -300,6 +300,16 @@ function Report({ c, game }: { c: Case; game: Game }) {
     if (state.flag) heading.current?.focus();
   }, [state.flag]);
 
+  // A case solved on an earlier visit: the flag is on the ledger, the report is
+  // with the backend. Ask once per visit to this page.
+  const asked = useRef<string | null>(null);
+  const signedIn = game.account === 'signed-in';
+  useEffect(() => {
+    if (!state.flag || state.report || !signedIn || asked.current === c.tag) return;
+    asked.current = c.tag;
+    void game.loadReport(c);
+  }, [state.flag, state.report, signedIn, game, c]);
+
   if (!state.flag) {
     const waiting = game.account === 'waking' || game.account === 'restoring';
     return (
@@ -313,6 +323,7 @@ function Report({ c, game }: { c: Case; game: Game }) {
     );
   }
 
+  const report = state.report;
   const tries = state.attempts.filter((a) => a.result === 'accepted' || a.result === 'rejected').length;
   const index = CASES.indexOf(c);
   const next = [...CASES.slice(index + 1), ...CASES.slice(0, index)].find((other) => !game.stateOf(other).flag);
@@ -325,16 +336,24 @@ function Report({ c, game }: { c: Case; game: Game }) {
           </h1>
           <p className="solved">Solved{tries > 0 && `, ${tries} ${tries === 1 ? 'attempt' : 'attempts'}`}</p>
         </div>
-        <h2>{c.fix.length > 0 ? 'Root cause' : 'What happened'}</h2>
-        <p>{c.rootCause}</p>
-        {c.fix.length > 0 && (
+        {report ? (
           <>
-            <h2>Fix</h2>
-            <pre className="fix">{c.fix.map((line) => `+ ${line}`).join('\n')}</pre>
+            <h2>{report.fix.length > 0 ? 'Root cause' : 'What happened'}</h2>
+            <p>{report.rootCause}</p>
+            {report.fix.length > 0 && (
+              <>
+                <h2>Fix</h2>
+                <pre className="fix">{report.fix.map((line) => `+ ${line}`).join('\n')}</pre>
+              </>
+            )}
+            <h2>Lesson</h2>
+            <p>{report.lesson}</p>
           </>
+        ) : (
+          <p className="empty" role="status">
+            {state.error ?? 'Loading your report…'}
+          </p>
         )}
-        <h2>Lesson</h2>
-        <p>{c.lesson}</p>
         <h2>Flag</h2>
         <p>
           <code className="flag">{state.flag}</code>

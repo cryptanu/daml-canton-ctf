@@ -15,6 +15,7 @@ import {
 } from '../shared/damlnaut.js';
 import { createGuestOidcRouter, GUEST_ID_RE } from './guestOidc.js';
 import { AUDIENCE, verifyJwt } from './keys.js';
+import { ANSWERS } from './answers.js';
 import { LEVELS, LedgerContext, matchesTemplateId, type VerifyOutcome } from './ledgerContext.js';
 
 export const jsonApiUrl = process.env.DAML_JSON_API_URL ?? DAML_JSON_API_URL_DEFAULT;
@@ -253,6 +254,7 @@ function verifyResponse(outcome: VerifyOutcome): VerifyLevelResponse {
   return {
     verified: !!outcome.flag,
     message: outcome.message,
+    report: outcome.flag ? (ANSWERS[outcome.flag.createArgument.level as string]?.report ?? null) : null,
     proof:
       outcome.proof && matchesTemplateId(outcome.proof.templateId, proofTid)
         ? {

@@ -7,7 +7,6 @@ RUN npm ci
 COPY tsconfig.json ./
 COPY server ./server
 COPY shared ./shared
-COPY scripts/demo-solve.mts ./scripts/demo-solve.mts
 COPY packages ./packages
 ENV DAR_DIRS=packages
 CMD ["npx", "tsx", "server/index.ts"]
