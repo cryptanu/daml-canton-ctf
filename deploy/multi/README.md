@@ -13,8 +13,8 @@ headless solve of Levels 0 and 1 with the player on participant2; player party
 reported `isLocal=true` only on participant2 and the issuer only on participant1;
 full restart (`down` then `up`, no `-v`) keeps the same issuer and the bootstrap
 script is idempotent; Levels 0 and 1 solved through the real UI with the Wallet
-Gateway (Level 1: ALPHA gives one losing proof and reopens exactly one position,
-BETA gives the winning proof; the ledger shows exactly two Level 1 proofs, no
+Gateway (Level 1: a losing settle gives one proof and reopens exactly one position,
+a winning one is accepted; the ledger shows exactly two Level 1 proofs, no
 looping). **Not verified:** hosting on a VM, Railway, TLS, any
 multi-operator / multi-JVM topology.
 

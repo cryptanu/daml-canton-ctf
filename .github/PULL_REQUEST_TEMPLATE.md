@@ -1,10 +1,10 @@
 ## Summary
 
-<!-- Imperative title above, e.g. "Add Level 2: Authorization Replay". One sentence on what this PR does. -->
+<!-- Imperative title above, e.g. "Add Level 5: Night Shift". One sentence on what this PR does. -->
 
 ## What the level teaches
 
-<!-- One sentence a player could repeat. Difficulty: warm-up / easy / medium / hard. -->
+<!-- One sentence a player could repeat. Difficulty: 1 to 4. -->
 
 ## Bug class and source
 
@@ -38,7 +38,7 @@
 - [ ] Consuming choices handled in the UI; bootstrap endpoints idempotent
 - [ ] `CHANGELOG.md` updated
 - [ ] No secrets, `.env`, `dist/` or scratch files committed
-- [ ] Level text matches its difficulty and does not give the answer away early
+- [ ] Nothing shown before the solve gives the answer away (CONTRIBUTING section 4)
 
 ## Screenshots
 

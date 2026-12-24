@@ -2,21 +2,10 @@ module Damlnaut.Level1 where
 
 import Damlnaut.FlagIssuer
 
--- Level 1 — Market Rebinding.
+-- Level 1 — Settlement Day.
 --
--- A Position is opened against one Market at creation time. The Settle
--- choice below is intentionally vulnerable: it fetches whatever Market
--- contract-id the caller supplies, without asserting it matches the
--- Market the Position was actually opened against. The player exploits
--- this by settling their Position against a different Market contract id.
---
--- For CTF feedback, Settle always creates a FlagProof. Settling against
--- the stored market creates a losing proof; rebinding to any other visible
--- Market creates the proof that the verifier accepts.
---
--- The auditable fix is a single line:
---     assertMsg "WRONG_MARKET" (marketCid == market)
--- inside Settle. Do not add it here -- the level is intentionally broken.
+-- The curator runs a few markets, each with a price. A player opens a
+-- Position through a Market and later settles it.
 
 template Market
   with
@@ -53,18 +42,18 @@ template Position
   where
     signatory curator, player
 
-    -- Vulnerable: no `assertMsg "WRONG_MARKET" (marketCid == market)`.
-    -- Any Market the player can see can be rebound onto this Position.
+    -- Settling uses up the Position and records the profit.
     choice Settle : ContractId FlagProof
       with
         marketCid : ContractId Market
       controller player
       do
-        _ <- fetch marketCid
-        let proofValue = if marketCid == market then "market-not-rebound" else "market-rebound"
+        entry <- fetch market
+        exit  <- fetch marketCid
+        let profit = size * (exit.price - entry.price)
         create FlagProof with
           solver     = player
           issuer     = curator
           level      = "level-1"
           instanceId = instanceId
-          proof      = proofValue
+          proof      = "profit:" <> show profit

@@ -248,7 +248,7 @@ export class LedgerContext {
       await (this.playerClient ?? this.client).ensureUser(process.env.GATEWAY_LEDGER_USER ?? 'damlnaut-user');
       const flagIssuers = Object.fromEntries(
         await Promise.all(
-          LEVEL_ISSUER_CONFIGS.map(async (config) => [config.level, await this.ensureFlagIssuer(issuer, config)] as const),
+          LEVEL_ISSUER_CONFIGS.map(async (config) => [config.level, await this.ensureFlagIssuer(issuer, config, true)] as const),
         ),
       );
       this.state = {
@@ -319,17 +319,67 @@ export class LedgerContext {
     return connected.synchronizerId;
   }
 
-  private async ensureFlagIssuer(issuer: string, config: LevelIssuerConfig): Promise<string> {
-    const tid = templateId(MOD_FLAG_ISSUER, ENT_FLAG_ISSUER);
-    const events = await this.client.activeContractsFor(issuer, { templates: [tid] });
-    const match = events.find(
-      (event) =>
-        matchesTemplateId(event.templateId, tid) &&
-        (event.createArgument.issuer as string) === issuer &&
-        (event.createArgument.level as string) === config.level,
-    );
-    if (match) return match.contractId;
+  /**
+   * The one active FlagIssuer for this level that matches `config`: created
+   * when missing. Any other FlagIssuer of the level is archived, such as one
+   * left by an earlier release that expected a different proof.
+   */
+  private async ensureFlagIssuer(issuer: string, config: LevelIssuerConfig, retireOthers = false): Promise<string> {
+    let active = await this.flagIssuersFor(issuer, config.level);
+    if (!active.some((event) => isFlagIssuerFor(event, config))) {
+      const offset = await this.createFlagIssuer(issuer, config);
+      active = await this.flagIssuersFor(issuer, config.level, offset);
+    }
+    // Oldest first, so that two backends booting together keep the same one.
+    const keep = active.filter((event) => isFlagIssuerFor(event, config)).sort((a, b) => a.offset - b.offset)[0];
+    if (!keep) {
+      throw new Error(`FlagIssuer bootstrap for ${config.level} succeeded but the contract was not visible.`);
+    }
+    // Only at boot: during a rolling deploy an older backend may still be
+    // serving with the verifier this one is about to replace.
+    if (retireOthers) {
+      for (const event of active) {
+        if (event.contractId !== keep.contractId) await this.archiveFlagIssuer(issuer, event);
+      }
+    }
+    return keep.contractId;
+  }
 
+  private async flagIssuersFor(issuer: string, level: string, atOffset?: number): Promise<CreatedEvent[]> {
+    const tid = templateId(MOD_FLAG_ISSUER, ENT_FLAG_ISSUER);
+    const events = await this.client.activeContractsFor(issuer, { atOffset, templates: [tid] });
+    return events.filter(
+      (event) => matchesTemplateId(event.templateId, tid) && arg(event, 'issuer') === issuer && arg(event, 'level') === level,
+    );
+  }
+
+  private async archiveFlagIssuer(issuer: string, event: CreatedEvent): Promise<void> {
+    try {
+      await this.client.submitAndWait({
+        userId: LEDGER_USER,
+        commandId: `flag-issuer-retire-${event.contractId.slice(-12)}-${Date.now()}`,
+        actAs: [issuer],
+        commands: [
+          {
+            ExerciseCommand: {
+              templateId: templateId(MOD_FLAG_ISSUER, ENT_FLAG_ISSUER),
+              contractId: event.contractId,
+              choice: 'Archive',
+              choiceArgument: {},
+            },
+          },
+        ],
+      });
+      console.log(`[damlnaut] archived a superseded ${arg(event, 'level')} FlagIssuer`);
+    } catch (error) {
+      // Another backend may have archived it first, and that can surface as
+      // more than one kind of error. What matters is that it is gone.
+      const still = await this.flagIssuersFor(issuer, arg(event, 'level'));
+      if (still.some((other) => other.contractId === event.contractId)) throw error;
+    }
+  }
+
+  private async createFlagIssuer(issuer: string, config: LevelIssuerConfig): Promise<number> {
     const submit = await this.client.submitAndWait({
       userId: LEDGER_USER,
       commandId: `flag-issuer-boot-${config.level}-${Date.now()}`,
@@ -337,7 +387,7 @@ export class LedgerContext {
       commands: [
         {
           CreateCommand: {
-            templateId: tid,
+            templateId: templateId(MOD_FLAG_ISSUER, ENT_FLAG_ISSUER),
             createArguments: {
               issuer,
               level: config.level,
@@ -348,20 +398,7 @@ export class LedgerContext {
         },
       ],
     });
-    const after = await this.client.activeContractsFor(issuer, {
-      atOffset: submit.completionOffset,
-      templates: [tid],
-    });
-    const fresh = after.find(
-      (event) =>
-        matchesTemplateId(event.templateId, tid) &&
-        (event.createArgument.issuer as string) === issuer &&
-        (event.createArgument.level as string) === config.level,
-    );
-    if (!fresh) {
-      throw new Error(`FlagIssuer bootstrap for ${config.level} succeeded but the contract was not visible.`);
-    }
-    return fresh.contractId;
+    return submit.completionOffset;
   }
 
   // ---------------------------------------------------------------------------
@@ -470,50 +507,38 @@ export class LedgerContext {
       flagIssuerCid = await this.refreshFlagIssuer(level, state.issuer);
     }
 
-    let submit;
-    try {
-      submit = await this.client.submitAndWait({
+    const issue = (flagIssuer: string, attempt: string) =>
+      this.client.submitAndWait({
         userId: LEDGER_USER,
-        commandId: `issue-flag-${level}-${solver.slice(-6)}-${Date.now()}`,
+        commandId: `issue-flag-${attempt}-${level}-${solver.slice(-6)}-${Date.now()}`,
         actAs: [state.issuer],
         commands: [
           {
             ExerciseCommand: {
               templateId: templateId(MOD_FLAG_ISSUER, ENT_FLAG_ISSUER),
-              contractId: flagIssuerCid,
+              contractId: flagIssuer,
               choice: CHOICE_ISSUE_FLAG,
               choiceArgument: { proofCid: proof.contractId },
             },
           },
         ],
       });
-    } catch (error) {
-      if (isContractNotFoundError(error)) {
-        flagIssuerCid = await this.refreshFlagIssuer(level, state.issuer);
-        submit = await this.client.submitAndWait({
-          userId: LEDGER_USER,
-          commandId: `issue-flag-retry-${level}-${solver.slice(-6)}-${Date.now()}`,
-          actAs: [state.issuer],
-          commands: [
-            {
-              ExerciseCommand: {
-                templateId: templateId(MOD_FLAG_ISSUER, ENT_FLAG_ISSUER),
-                contractId: flagIssuerCid,
-                choice: CHOICE_ISSUE_FLAG,
-                choiceArgument: { proofCid: proof.contractId },
-              },
-            },
-          ],
-        });
-      } else if (isWrongProofError(error)) {
-        return {
-          proof,
-          flag: null,
-          message: `Proof does not satisfy the ${level} verifier.`,
-        };
-      } else {
-        throw error;
+    let submit;
+    try {
+      try {
+        submit = await issue(flagIssuerCid, 'first');
+      } catch (error) {
+        // Another backend replaced the verifier contract since we cached it.
+        if (!isContractNotFoundError(error)) throw error;
+        submit = await issue(await this.refreshFlagIssuer(level, state.issuer), 'retry');
       }
+    } catch (error) {
+      if (!isWrongProofError(error)) throw error;
+      return {
+        proof,
+        flag: null,
+        message: `Proof does not satisfy the ${level} verifier.`,
+      };
     }
 
     const after = await this.curatedFor(solver, state.issuer, { atOffset: submit.completionOffset });
@@ -580,6 +605,15 @@ type LevelFixtures = {
 const arg = (event: CreatedEvent, field: string) => event.createArgument[field] as string;
 const isTemplate = (event: CreatedEvent, module: string, entity: string) =>
   matchesTemplateId(event.templateId, templateId(module, entity));
+const isFlagIssuerFor = (event: CreatedEvent, config: LevelIssuerConfig) =>
+  arg(event, 'expectedProof') === config.expectedProof && arg(event, 'flagValue') === config.flagValue;
+/**
+ * An order that still plays the part `config` gives it. Orders with a label
+ * from an earlier release, and ones whose expiry has drifted, no longer do.
+ */
+const isCurrentOrder = (event: CreatedEvent, config: (typeof LEVEL2_ORDER_CONFIGS)[number]) =>
+  arg(event, 'label') === config.label &&
+  (config.expiresInMinutes < 0 || Date.parse(arg(event, 'expiresAt')) > Date.now() + 60 * 60_000);
 const instanceIdFor = (level: string, player: string) =>
   `${level}-${player.split('::')[0] ?? player}`.toLowerCase().slice(0, 60);
 
@@ -618,9 +652,8 @@ const LEVEL_FIXTURES: Record<Level, LevelFixtures> = {
       (isTemplate(event, MOD_LEVEL1, ENT_MARKET) || isTemplate(event, MOD_LEVEL1, ENT_POSITION)) &&
       arg(event, 'player') === player,
   },
-  // Level 2: two live orders and one that expired an hour before seeding.
-  // A live order that has itself expired since seeding is replaced, so the
-  // control case keeps producing a losing proof.
+  // Level 2: the orders of LEVEL2_ORDER_CONFIGS. An order that is no longer
+  // current is replaced and left out of the list the player gets.
   2: {
     tag: LEVEL2_LEVEL_TAG,
     fixtures: (issuer, player) =>
@@ -638,10 +671,12 @@ const LEVEL_FIXTURES: Record<Level, LevelFixtures> = {
         exists: (event, p) =>
           isTemplate(event, MOD_LEVEL2, ENT_ORDER) &&
           arg(event, 'player') === p &&
-          arg(event, 'label') === config.label &&
-          (config.expiresInMinutes < 0 || Date.parse(arg(event, 'expiresAt')) > Date.now() + 60 * 60_000),
+          isCurrentOrder(event, config),
       })),
-    belongsTo: (event, player) => isTemplate(event, MOD_LEVEL2, ENT_ORDER) && arg(event, 'player') === player,
+    belongsTo: (event, player) =>
+      isTemplate(event, MOD_LEVEL2, ENT_ORDER) &&
+      arg(event, 'player') === player &&
+      LEVEL2_ORDER_CONFIGS.some((config) => isCurrentOrder(event, config)),
   },
   // Level 3: one 100.0 holding (only while the player holds none) and the 250.0 prize vault.
   3: {

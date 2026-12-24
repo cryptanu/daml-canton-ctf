@@ -34,9 +34,9 @@ export const LEVEL0_LEVEL_TAG = 'level-0';
 export const LEVEL0_EXPECTED_PROOF = 'level-0-submitted';
 export const LEVEL0_FLAG_VALUE = 'flag{daml_localnet_lvl0_ok}';
 
-// -------- Level 1: market rebinding --------
+// -------- Level 1: Settlement Day --------
 export const LEVEL1_LEVEL_TAG = 'level-1';
-export const LEVEL1_EXPECTED_PROOF = 'market-rebound';
+export const LEVEL1_EXPECTED_PROOF = 'profit:99.0';
 export const LEVEL1_FLAG_VALUE = 'flag{market_rebound}';
 export const LEVEL1_MARKET_ALPHA_SYMBOL = 'ALPHA';
 export const LEVEL1_MARKET_ALPHA_PRICE = '1.0';
@@ -50,21 +50,21 @@ export const LEVEL1_MARKET_CONFIGS = [
 export const LEVEL1_OPEN_MARKET_SYMBOL = LEVEL1_MARKET_ALPHA_SYMBOL;
 export const LEVEL1_POSITION_SIZE = '1.0';
 
-// -------- Level 2: stale order (missing expiry check) --------
+// -------- Level 2: Order Book --------
 export const MOD_LEVEL2 = 'Damlnaut.Level2';
 export const ENT_ORDER = 'Order';
 export const CHOICE_TAKE = 'Take';
 export const LEVEL2_LEVEL_TAG = 'level-2';
-export const LEVEL2_EXPECTED_PROOF = 'expired-order-filled';
+export const LEVEL2_EXPECTED_PROOF = 'filled@80.0';
 export const LEVEL2_FLAG_VALUE = 'flag{stale_order_filled}';
-/** Orders the curator seeds. `expiresInMinutes` is relative to bootstrap time; negative = already expired. */
+/** Orders the curator seeds. `expiresInMinutes` counts from the time of seeding. */
 export const LEVEL2_ORDER_CONFIGS = [
-  { label: 'LIVE-105', price: '105.0', expiresInMinutes: 7 * 24 * 60 },
-  { label: 'LIVE-110', price: '110.0', expiresInMinutes: 3 * 24 * 60 },
-  { label: 'STALE-80', price: '80.0', expiresInMinutes: -60 },
+  { label: 'SELL-105', price: '105.0', expiresInMinutes: 7 * 24 * 60 },
+  { label: 'SELL-110', price: '110.0', expiresInMinutes: 3 * 24 * 60 },
+  { label: 'SELL-80', price: '80.0', expiresInMinutes: -60 },
 ] as const;
 
-// -------- Level 3: negative remainder (missing positive-amount check) --------
+// -------- Level 3: Prize Vault --------
 export const MOD_LEVEL3 = 'Damlnaut.Level3';
 export const ENT_HOLDING = 'Holding';
 export const ENT_PRIZE_VAULT = 'PrizeVault';
@@ -76,7 +76,7 @@ export const LEVEL3_FLAG_VALUE = 'flag{negative_remainder}';
 export const LEVEL3_ISSUED_AMOUNT = '100.0';
 export const LEVEL3_VAULT_PRICE = '250.0';
 
-// -------- Level 4: forged callback (excess authority in a choice) --------
+// -------- Level 4: The Relayer --------
 export const MOD_LEVEL4 = 'Damlnaut.Level4';
 export const ENT_GATEWAY = 'Gateway';
 export const ENT_CREDIT = 'Credit';
@@ -85,7 +85,7 @@ export const CHOICE_DELIVER = 'Deliver';
 export const LEVEL4_LEVEL_TAG = 'level-4';
 export const LEVEL4_EXPECTED_PROOF = 'credit-minted';
 export const LEVEL4_FLAG_VALUE = 'flag{forged_callback}';
-/** The message a well-behaved relayer delivers (JSON Ledger API v2 encoding of the Daml Message record). */
+/** The message the panel starts with (JSON Ledger API v2 encoding of the Daml Message record). */
 export const LEVEL4_DEFAULT_MESSAGE = {
   source: 'ethereum',
   payload: 'transfer 10 to bob',
@@ -113,6 +113,15 @@ export const LEVEL_ISSUER_CONFIGS: readonly LevelIssuerConfig[] = [
 // references of the form `#<packageName>:<Module>:<Entity>`.
 export function templateId(module: string, entity: string): string {
   return `#${DAMLNAUT_PACKAGE_NAME}:${module}:${entity}`;
+}
+
+/**
+ * The same template by package name instead of package id. A contract carries
+ * the id of the version that created it, and a command sent to that id runs
+ * that version's code. By name, Canton runs the newest version.
+ */
+export function byPackageName(id: string): string {
+  return `#${DAMLNAUT_PACKAGE_NAME}:${id.split(':').slice(-2).join(':')}`;
 }
 
 // -------- Ledger record shapes (subset used by the app) --------

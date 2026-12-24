@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { CASES, caseBySlug, withoutComments, type Case } from './cases';
+import { CASES, caseBySlug, DIFFICULTY_NAMES, type Case } from './cases';
+import { Bolt } from './ui/Bolt';
 import { Code } from './ui/Code';
+import { Hints } from './ui/Hints';
 import { MovePanel } from './ui/Moves';
 import { useGame, type CaseState, type Game } from './useGame';
 import './styles.css';
@@ -20,6 +22,7 @@ function readRoute(): Route {
 }
 
 const caseHref = (c: Case) => `#/case/${c.slug}`;
+const reportHref = (c: Case) => `${caseHref(c)}/report`;
 
 function useRoute(): Route {
   const [route, setRoute] = useState(readRoute);
@@ -45,7 +48,7 @@ function App() {
   }, [title]);
 
   return (
-    <div className="app">
+    <div className={`app ${route.page === 'case' ? 'app-bench' : ''}`}>
       <Header game={game} />
       <main>
         {route.page === 'home' && <Home game={game} />}
@@ -156,7 +159,7 @@ function Home({ game }: { game: Game }) {
       <section className="intro">
         <h1>Find the bug in the Daml.</h1>
         <p>
-          Small contracts with real mistakes, some taken from published audits, running on a live Canton ledger. Read any
+          Small contracts with real mistakes, running on a live Canton ledger. Read any
           of them now. You sign in, as a guest, when you’re ready to attack.
         </p>
         {solved > 0 && (
@@ -176,7 +179,7 @@ function Home({ game }: { game: Game }) {
                   <span className="case-title">{c.title}</span>
                   <span className="case-tagline">{c.tagline}</span>
                 </span>
-                <span className="case-level">{c.difficulty}</span>
+                <Bolt level={c.difficulty} />
                 <span className={`case-state ${done ? 'solved' : ''}`}>{done ? 'Solved' : isNext ? 'Open case' : 'Open'}</span>
               </a>
             </li>
@@ -191,6 +194,7 @@ function Bench({ c, game }: { c: Case; game: Game }) {
   const state = game.stateOf(c);
   const { account, open } = game;
   const solved = !!state.flag;
+  const logs = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (account === 'signed-in' && !state.loaded && !solved && state.phase === 'idle') void open(c);
@@ -198,17 +202,12 @@ function Bench({ c, game }: { c: Case; game: Game }) {
 
   return (
     <div className="bench">
-      <section className="bench-code">
-        <div className="pane-head">
-          <h2>{c.fileName}</h2>
-          <span>{solved ? 'Author’s notes included' : 'Click a line number to mark it'}</span>
-        </div>
-        <Code source={solved ? c.code.trim() : withoutComments(c.code)} label={`Source of ${c.fileName}`} />
-      </section>
       <section className="bench-side">
         <div className="brief">
-          <h1>{c.title}</h1>
-          <p className="meta">{c.source ? `${c.difficulty}. Based on: ${c.source}.` : `${c.difficulty}.`}</p>
+          <div className="brief-head">
+            <h1>{c.title}</h1>
+            <Bolt level={c.difficulty} />
+          </div>
           <p>{c.brief}</p>
           <p className="goal">
             <strong>Your goal:</strong> {c.goal}
@@ -217,7 +216,7 @@ function Bench({ c, game }: { c: Case; game: Game }) {
         {solved ? (
           <div className="panel">
             <p>You solved this case.</p>
-            <a className="button" href={`${caseHref(c)}/report`}>
+            <a className="button" href={reportHref(c)}>
               Open your report
             </a>
           </div>
@@ -229,7 +228,9 @@ function Bench({ c, game }: { c: Case; game: Game }) {
               account={account}
               play={(move) =>
                 void game.play(c, move).then((won) => {
-                  if (won) window.location.hash = `${caseHref(c)}/report`;
+                  if (won) window.location.hash = reportHref(c);
+                  // The answer may land below the fold of a short sidebar.
+                  else logs.current?.scrollIntoView({ block: 'nearest' });
                 })
               }
             />
@@ -247,8 +248,17 @@ function Bench({ c, game }: { c: Case; game: Game }) {
             )}
           </div>
         )}
-        <Attempts state={state} />
         {!solved && <Hints hints={c.hints} />}
+        <div ref={logs}>
+          <Logs entries={state.attempts} />
+        </div>
+      </section>
+      <section className="bench-code">
+        <div className="pane-head">
+          <h2>{c.fileName}</h2>
+          <span>Click a line number to mark it</span>
+        </div>
+        <Code source={c.code.trim()} label={`Source of ${c.fileName}`} />
       </section>
     </div>
   );
@@ -256,42 +266,29 @@ function Bench({ c, game }: { c: Case; game: Game }) {
 
 const RESULT_TEXT = { accepted: 'Accepted', rejected: 'Rejected', done: 'Done', failed: 'Failed' } as const;
 
-function Attempts({ state }: { state: CaseState }) {
+function Logs({ entries }: { entries: CaseState['attempts'] }) {
+  const box = useRef<HTMLDivElement>(null);
+  // Newest entry last, so keep the end in view.
+  useEffect(() => {
+    if (box.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [entries.length]);
   return (
-    <div className="attempts" aria-live="polite">
-      <h2>Attempts</h2>
-      {state.attempts.length === 0 ? (
-        <p className="empty">Each move you make is listed here with the verifier’s answer.</p>
-      ) : (
-        <ol>
-          {state.attempts.map((a, i) => (
-            <li key={i}>
-              {a.label}. <strong className={a.result}>{RESULT_TEXT[a.result]}</strong>
-              {a.result !== 'done' && <code>{a.detail}</code>}
-            </li>
-          ))}
-        </ol>
-      )}
-    </div>
-  );
-}
-
-function Hints({ hints }: { hints: string[] }) {
-  const [shown, setShown] = useState(0);
-  return (
-    <div className="hints">
-      {shown > 0 && (
-        <ol>
-          {hints.slice(0, shown).map((h) => (
-            <li key={h}>{h}</li>
-          ))}
-        </ol>
-      )}
-      {shown < hints.length && (
-        <button className="link" onClick={() => setShown(shown + 1)}>
-          {shown === 0 ? 'Need a hint?' : 'Another hint'} ({shown + 1} of {hints.length})
-        </button>
-      )}
+    <div className="logs">
+      <h2>Logs</h2>
+      <div ref={box} className="logs-box" role="log" aria-label="Logs" tabIndex={entries.length > 0 ? 0 : undefined}>
+        {entries.length === 0 ? (
+          <p className="empty">No logs yet. Each move you make lands here.</p>
+        ) : (
+          <ol>
+            {entries.map((entry, i) => (
+              <li key={i}>
+                {entry.label}. <strong className={entry.result}>{RESULT_TEXT[entry.result]}</strong>
+                {entry.result !== 'done' && <code>{entry.detail}</code>}
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
     </div>
   );
 }
@@ -342,14 +339,13 @@ function Report({ c, game }: { c: Case; game: Game }) {
         <p>
           <code className="flag">{state.flag}</code>
         </p>
-        {c.source && <p className="meta">Based on: {c.source}.</p>}
       </article>
       <aside className="report-next">
         {next ? (
           <>
             <h2>Next case</h2>
             <p>
-              {next.title}: {next.tagline.toLowerCase()}. {next.difficulty}.
+              {next.title}: {next.tagline.toLowerCase()}. {DIFFICULTY_NAMES[next.difficulty]}.
             </p>
             <a className="button" href={caseHref(next)}>
               Open {next.title}
@@ -379,7 +375,7 @@ function Share({ c, tries }: { c: Case; tries: number }) {
   const share = async () => {
     const url = `${window.location.origin}${window.location.pathname}${caseHref(c)}`;
     const effort = tries > 0 ? ` in ${tries} ${tries === 1 ? 'attempt' : 'attempts'}` : '';
-    const text = `I solved “${c.title}” (${c.difficulty.toLowerCase()}) on Damlnaut${effort}. Can you find the bug?`;
+    const text = `I solved “${c.title}” (${DIFFICULTY_NAMES[c.difficulty].toLowerCase()}) on Damlnaut${effort}. Can you find the bug?`;
     if (navigator.share) {
       await navigator.share({ title: 'Damlnaut', text, url }).catch(() => undefined);
       return;

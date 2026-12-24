@@ -4,7 +4,7 @@ import Daml.Script
 import Damlnaut.FlagIssuer
 import Damlnaut.Level3
 
--- Reference solve for Level 3 (Negative Remainder). Used by `daml test` only.
+-- Reference solve for Level 3 (Prize Vault). Used by `daml test` only.
 
 data Vault = Vault with
   curator    : Party

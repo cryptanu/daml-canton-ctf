@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { LEDGER_USER, LedgerContext } from '../server/ledgerContext.ts';
-import { DAML_JSON_API_URL_DEFAULT } from '../shared/damlnaut.ts';
+import { byPackageName, DAML_JSON_API_URL_DEFAULT } from '../shared/damlnaut.ts';
 import type { CreatedEvent } from '../shared/jsonLedgerApi.ts';
 
 const ledger = new LedgerContext(process.env.DAML_JSON_API_URL ?? DAML_JSON_API_URL_DEFAULT);
@@ -24,7 +24,7 @@ const exercise = (party: string, target: CreatedEvent, choice: string, choiceArg
     userId: LEDGER_USER,
     commandId: randomUUID(),
     actAs: [party],
-    commands: [{ ExerciseCommand: { templateId: target.templateId, contractId: target.contractId, choice, choiceArgument } }],
+    commands: [{ ExerciseCommand: { templateId: byPackageName(target.templateId), contractId: target.contractId, choice, choiceArgument } }],
   });
 const allocate = async () => {
   const { party } = (
@@ -59,7 +59,7 @@ if (process.argv[2] === 'verify') {
     const target = one(markets, 'Market', symbol);
     await exercise(player, one(await ledger.bootstrapLevel(1, player), 'Position'), 'Settle', { marketCid: target.contractId });
     const result = await ledger.verifyLevel(1, player);
-    assert.equal(Boolean(result.flag), symbol !== 'ALPHA', result.message);
+    assert.equal(Boolean(result.flag), symbol === 'BETA', result.message);
     contracts.push({ party: player, cid: target.contractId });
     if (result.flag) contracts.push({ party: player, cid: result.flag.contractId });
     console.log(`PASS: ${symbol} submission succeeds, flag=${Boolean(result.flag)}`);

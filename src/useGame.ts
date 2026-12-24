@@ -49,7 +49,10 @@ export type Account = 'waking' | 'restoring' | 'signed-out' | 'signing-in' | 'si
 const EMPTY: CaseState = { phase: 'idle', contracts: [], loaded: false, attempts: [], flag: null, error: null };
 
 // Attempts are not on the ledger, so remember them per player in this browser.
-const attemptsKey = (party: string) => `damlnaut-attempts:${party}`;
+// The key changes when labels or proof texts do, so that a returning player
+// does not see entries that no longer match the contracts.
+const attemptsKey = (party: string) => `damlnaut-attempts-v2:${party}`;
+const formerAttemptsKey = (party: string) => `damlnaut-attempts:${party}`;
 function readAttempts(party: string): Record<string, Attempt[]> {
   try {
     return JSON.parse(localStorage.getItem(attemptsKey(party)) ?? '{}') as Record<string, Attempt[]>;
@@ -78,6 +81,7 @@ export function useGame() {
   /** Take over a signed-in session: show the flags and attempts it already has. */
   const adopt = useCallback(async (next: LiveWalletSession) => {
     const flags = await next.ledger.findFlags();
+    localStorage.removeItem(formerAttemptsKey(next.ledger.party));
     const attempts = readAttempts(next.ledger.party);
     const tags = new Set([...Object.keys(flags), ...Object.keys(attempts)]);
     setStates(

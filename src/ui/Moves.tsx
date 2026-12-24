@@ -84,7 +84,7 @@ function Run({ state, account, label, onClick, secondary }: Omit<PanelProps, 'c'
   );
 }
 
-type Option = { id: string; title: string; note: string; warn?: boolean };
+type Option = { id: string; title: string; note: string };
 
 function Options({ name, legend, options, value, onChange, disabled }: {
   name: string;
@@ -101,7 +101,7 @@ function Options({ name, legend, options, value, onChange, disabled }: {
         <label key={o.id} className={`option ${value === o.id ? 'selected' : ''}`}>
           <input type="radio" name={name} checked={value === o.id} onChange={() => onChange(o.id)} />
           <span className="option-title">{o.title}</span>
-          <span className={`option-note ${o.warn ? 'warn' : ''}`}>{o.note}</span>
+          <span className="option-note">{o.note}</span>
         </label>
       ))}
     </fieldset>
@@ -156,24 +156,23 @@ function MarketMoves({ c, state, account, play }: PanelProps) {
       </ol>
       <Options
         name="market"
-        legend="Settle against"
+        legend="marketCid"
         value={symbol}
         onChange={setSymbol}
         disabled={!position || isBusy(state)}
-        options={LEVEL1_MARKET_CONFIGS.map((m) => ({
-          id: m.symbol,
-          title: m.symbol,
-          note: `price ${m.price}${m.symbol === HOME_MARKET ? ', your position’s market' : ''}`,
-        }))}
+        options={LEVEL1_MARKET_CONFIGS.map((m) => {
+          const live = pick<MarketPayload>(state.contracts, MOD_LEVEL1, ENT_MARKET).find((c) => c.payload.symbol === m.symbol);
+          return { id: m.symbol, title: m.symbol, note: live ? `${live.contractId.slice(0, 8)}…` : 'Market contract' };
+        })}
       />
       {position ? (
         <Run
           state={state}
           account={account}
-          label={`Settle against ${symbol}`}
+          label={`Settle with ${symbol}`}
           onClick={() =>
             play({
-              label: `Settled against ${symbol}`,
+              label: `Settled with marketCid = ${symbol}`,
               run: (ledger, contracts) =>
                 ledger.exercise('l1-settle', c.tag, need(pick(contracts, MOD_LEVEL1, ENT_POSITION)[0], 'Your position'), CHOICE_SETTLE, {
                   marketCid: market(contracts, symbol).contractId,
@@ -211,11 +210,11 @@ function MarketMoves({ c, state, account, play }: PanelProps) {
 function OrderMoves({ c, state, account, play }: PanelProps) {
   const orders = pick<OrderPayload>(state.contracts, MOD_LEVEL2, ENT_ORDER);
   const [label, setLabel] = useState<string>(LEVEL2_ORDER_CONFIGS[0].label);
-  const now = Date.now();
+  const [openedAt] = useState(() => Date.now());
   const options: Option[] = LEVEL2_ORDER_CONFIGS.map((config) => {
-    const live = orders.find((o) => o.payload.label === config.label);
-    const expires = live ? Date.parse(live.payload.expiresAt) : now + config.expiresInMinutes * 60_000;
-    return { id: config.label, title: config.label, note: `price ${config.price}, ${relative(expires - now)}`, warn: expires <= now };
+    const order = orders.find((o) => o.payload.label === config.label);
+    const expires = order ? Date.parse(order.payload.expiresAt) : openedAt + config.expiresInMinutes * 60_000;
+    return { id: config.label, title: config.label, note: `price ${config.price}, expiry ${utc(expires)}` };
   });
   return (
     <>
@@ -242,13 +241,9 @@ function OrderMoves({ c, state, account, play }: PanelProps) {
   );
 }
 
-function relative(ms: number): string {
-  const minutes = Math.round(Math.abs(ms) / 60_000);
-  const amount =
-    minutes < 60 ? [minutes, 'minute'] : minutes < 48 * 60 ? [Math.round(minutes / 60), 'hour'] : [Math.round(minutes / 1440), 'day'];
-  const text = `${amount[0]} ${amount[1]}${amount[0] === 1 ? '' : 's'}`;
-  return ms <= 0 ? `expired ${text} ago` : `expires in ${text}`;
-}
+/** For example "1 Jul 14:30 UTC". Short enough to sit beside the price on one line. */
+const utc = (ms: number) =>
+  `${new Date(ms).toLocaleString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '')} UTC`;
 
 function VaultMoves({ c, state, account, play }: PanelProps) {
   const live = pick<HoldingPayload>(state.contracts, MOD_LEVEL3, ENT_HOLDING);
@@ -334,11 +329,12 @@ function GatewayMoves({ c, state, account, play }: PanelProps) {
     <>
       <div className="field">
         <label htmlFor="message">Message to deliver</label>
-        <textarea id="message" rows={9} spellCheck={false} value={draft} onChange={(e) => setDraft(e.target.value)} disabled={isBusy(state)} aria-invalid={!message} />
+        <textarea id="message" rows={8} spellCheck={false} value={draft} onChange={(e) => setDraft(e.target.value)} disabled={isBusy(state)} aria-invalid={!message} />
         {!message && <p className="field-error">This is not valid JSON yet.</p>}
       </div>
       <p className="panel-note">
-        On the ledger: {receipts} {receipts === 1 ? 'receipt' : 'receipts'}, {credits} {credits === 1 ? 'credit' : 'credits'}.
+        On the ledger: {receipts} {receipts === 1 ? 'receipt' : 'receipts'}
+        {credits > 0 && `, ${credits} ${credits === 1 ? 'credit' : 'credits'}`}.
       </p>
       <Run
         state={state}

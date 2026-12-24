@@ -149,7 +149,7 @@ docker compose -p damlnaut exec -T \
   backend npx tsx scripts/demo-solve.mts
 ```
 
-Expect `both flags captured`.
+Expect `all five flags captured; every control and every locked door held`.
 
 Persistence: `docker compose -p damlnaut down`, then `up -d` again (never `-v`).
 `/api/health` must report the same `issuer` string as before.

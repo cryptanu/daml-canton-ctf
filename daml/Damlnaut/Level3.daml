@@ -2,27 +2,10 @@ module Damlnaut.Level3 where
 
 import Damlnaut.FlagIssuer
 
--- Level 3 — Negative Remainder.
+-- Level 3 — Prize Vault.
 --
--- The curator issues the player one Holding of 100.0 tokens. The owner can
--- split a Holding in two. A PrizeVault sells the flag for 250.0 tokens.
---
--- Split never checks that the split amount is positive and smaller than the
--- holding, and Holding has no `ensure` clause. The two halves always add up
--- to the original amount, so a "total supply" check still passes, but one
--- half can be worth more than the whole supply.
---
--- Source: published 2025 and 2026 Daml reviews reported conservation
--- errors on holding paths: a lock that left the remainder in an
--- inconsistent state (High) and a burn-and-mint path with no supply check.
---
--- For CTF feedback, Buy always creates a FlagProof. A holding below the
--- price creates a losing proof. A holding at or above the price creates the
--- proof that the verifier accepts.
---
--- The fix is one line on Holding:
---     ensure amount > 0.0
--- Do not add it here. The level is intentionally broken.
+-- The curator issues the player a Holding of tokens. A PrizeVault sells the
+-- prize to a player who holds enough of them.
 
 template Holding
   with
@@ -33,8 +16,8 @@ template Holding
   where
     signatory issuer
     observer owner
-    -- Vulnerable: no `ensure amount > 0.0`.
 
+    -- Split a Holding in two.
     choice Split : (ContractId Holding, ContractId Holding)
       with
         splitAmount : Decimal

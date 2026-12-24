@@ -54,12 +54,12 @@ Level 0 remains the bootstrap challenge:
 
 Added `daml/Damlnaut/Level1.daml` and `daml/SolutionLevel1.daml`.
 
-Level 1 demonstrates market rebinding:
+Level 1 is the first level with more than one step:
 
-- backend seeds Alpha and Beta markets
-- browser opens a `Position` against Alpha
-- vulnerable `Settle` flow accepts a caller-supplied market CID
-- solving with Beta produces the expected proof for the issuer
+- backend seeds the markets
+- browser opens a `Position`
+- browser exercises `Settle`, which creates a `FlagProof`
+- the issuer checks that proof
 
 ## Shared client/server contract types
 
@@ -92,7 +92,7 @@ Updated `src/main.tsx` and `src/styles.css` to support:
 - automatic session resume
 - Level 0 live execution card
 - Level 1 live execution card
-- market selector for the rebinding exploit
+- Level 1 panel
 - solved / verifying / bootstrapping state transitions
 - light/dark mode retention
 

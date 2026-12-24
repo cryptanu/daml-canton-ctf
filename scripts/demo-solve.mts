@@ -6,6 +6,7 @@
 // access token, and that token is all the player has, both for the game API
 // and for the ledger.
 import { createHash, randomBytes } from 'node:crypto';
+import { byPackageName } from '../shared/damlnaut.js';
 import { JsonApiClient } from '../shared/jsonLedgerApi.js';
 
 const API = process.env.DAML_JSON_API_URL ?? 'http://localhost:7575';
@@ -69,7 +70,7 @@ const exercise = (id: string, target: { templateId: string; contractId: string }
     userId,
     commandId: `${id}-${Date.now()}`,
     actAs: [player],
-    commands: [{ ExerciseCommand: { templateId: target.templateId, contractId: target.contractId, choice, choiceArgument: choiceArgument as Record<string, unknown> } }],
+    commands: [{ ExerciseCommand: { templateId: byPackageName(target.templateId), contractId: target.contractId, choice, choiceArgument: choiceArgument as Record<string, unknown> } }],
   });
 const boot = async (n: number) => (await post(`/api/levels/${n}/bootstrap`)).contracts as any[];
 const verify = (n: number) => post(`/api/levels/${n}/verify`);
@@ -88,31 +89,39 @@ await exercise('l0-submit', instance, 'SubmitLevel0', {});
 const v0 = await verify(0);
 expect(v0.verified, `level 0 solved → ${v0.flag?.payload?.value ?? v0.message}`);
 
-step('LEVEL 1 — Market Rebinding (Settle never checks marketCid == market)');
-const settle = async (symbol: string) => {
+step('LEVEL 1 — Settlement Day');
+const settle = async (from: string, to: string, size = '1.0') => {
   let l1 = await boot(1);
   const market = (name: string) => ofTemplate(l1, 'Market').find((m) => m.payload.symbol === name);
-  await exercise('l1-open', market('ALPHA'), 'Open', { size: '1.0', instanceId: `demo-l1-${symbol.toLowerCase()}` });
+  await exercise('l1-open', market(from), 'Open', { size, instanceId: `demo-l1-${from}-${to}`.toLowerCase() });
   l1 = await boot(1);
-  await exercise('l1-settle', ofTemplate(l1, 'Position')[0], 'Settle', { marketCid: market(symbol).contractId });
+  await exercise('l1-settle', ofTemplate(l1, 'Position')[0], 'Settle', { marketCid: market(to).contractId });
   return verify(1);
 };
-const v1c = await settle('ALPHA');
-expect(!v1c.verified, `control (own market) rejected → ${v1c.proof?.payload?.proof}`);
-const v1 = await settle('BETA');
-expect(v1.verified, `exploit (another market) solved → ${v1.flag?.payload?.value ?? v1.message}`);
+for (const [from, to, size, profit] of [
+  ['ALPHA', 'ALPHA', '1.0', '0.0'],
+  ['ALPHA', 'ALPHA', '1000.0', '0.0'],
+  ['BETA', 'BETA', '1.0', '0.0'],
+  ['ALPHA', 'GAMMA', '1.0', '11.5'],
+]) {
+  const control = await settle(from, to, size);
+  const proof = control.proof?.payload?.proof;
+  expect(!control.verified && proof === `profit:${profit}`, `control (${from} to ${to}, size ${size}) rejected → ${proof}`);
+}
+const v1 = await settle('ALPHA', 'BETA');
+expect(v1.verified, `exploit (ALPHA to BETA) solved → ${v1.flag?.payload?.value ?? v1.message}`);
 
-step('LEVEL 2 — Stale Order (Take never checks expiresAt)');
+step('LEVEL 2 — Order Book');
 let orders = ofTemplate(await boot(2), 'Order');
-await exercise('l2-take-live', orders.find((o) => o.payload.label === 'LIVE-105'), 'Take', {});
+await exercise('l2-take-105', orders.find((o) => o.payload.label === 'SELL-105'), 'Take', {});
 const v2c = await verify(2);
-expect(!v2c.verified, `control (live order) rejected → ${v2c.proof?.payload?.proof}`);
+expect(!v2c.verified, `control (SELL-105) rejected → ${v2c.proof?.payload?.proof}`);
 orders = ofTemplate(await boot(2), 'Order');
-await exercise('l2-take-stale', orders.find((o) => o.payload.label === 'STALE-80'), 'Take', {});
+await exercise('l2-take-80', orders.find((o) => o.payload.label === 'SELL-80'), 'Take', {});
 const v2 = await verify(2);
-expect(v2.verified, `exploit (expired order) solved → ${v2.flag?.payload?.value ?? v2.message}`);
+expect(v2.verified, `exploit (SELL-80) solved → ${v2.flag?.payload?.value ?? v2.message}`);
 
-step('LEVEL 3 — Negative Remainder (Split has no positive-amount check)');
+step('LEVEL 3 — Prize Vault');
 let l3 = await boot(3);
 const vault = ofTemplate(l3, 'PrizeVault')[0];
 const holding = ofTemplate(l3, 'Holding')[0];
@@ -127,7 +136,7 @@ await exercise('l3-buy', vault, 'Buy', { holdingCid: big.contractId });
 const v3 = await verify(3);
 expect(v3.verified, `exploit (250.0 holding) solved → ${v3.flag?.payload?.value ?? v3.message}`);
 
-step('LEVEL 4 — Forged Callback (Deliver runs any callback with the curator’s authority)');
+step('LEVEL 4 — The Relayer');
 const gateway = ofTemplate(await boot(4), 'Gateway')[0];
 const message = (callback: unknown) => ({ message: { source: 'ethereum', payload: 'transfer 10 to bob', callback } });
 await exercise('l4-receipt', gateway, 'Deliver', message({ tag: 'LogReceipt', value: {} }));

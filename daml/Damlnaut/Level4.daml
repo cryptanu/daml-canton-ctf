@@ -2,28 +2,12 @@ module Damlnaut.Level4 where
 
 import Damlnaut.FlagIssuer
 
--- Level 4 — Forged Callback.
+-- Level 4 — The Relayer.
 --
--- A cross-chain Gateway lets a relayer deliver inbound messages. Each
--- message names a callback that the gateway runs after delivery. The
--- relayer role should only log receipts. But Deliver runs any callback
--- with the gateway's full authority, which includes the curator's
--- signature. A relayer can attach a MintCredit callback and mint credit
--- that nobody approved.
---
--- Source: a published 2026 review of a cross-chain Daml integration
--- reported that requests could carry forged callbacks that mint tokens
--- (Medium).
---
--- For CTF feedback, Deliver always creates a FlagProof. A LogReceipt
--- callback creates a losing proof. A MintCredit callback creates the proof
--- that the verifier accepts.
---
--- The fix: the gateway, not the message, decides which callbacks run.
--- For example, inside Deliver:
---     assertMsg "CALLBACK_NOT_ALLOWED" (message.callback == LogReceipt)
--- Do not add it here. The level is intentionally broken.
+-- A cross-chain Gateway receives messages from other networks. The relayer
+-- delivers them.
 
+-- What the gateway does after a delivery.
 data Callback
   = LogReceipt
   | MintCredit Decimal
@@ -63,9 +47,7 @@ template Gateway
     signatory curator
     observer relayer
 
-    -- Vulnerable: runs whatever callback the message carries, with the
-    -- curator's authority. Missing:
-    --     assertMsg "CALLBACK_NOT_ALLOWED" (message.callback == LogReceipt)
+    -- Deliver one inbound message.
     nonconsuming choice Deliver : ContractId FlagProof
       with
         message : Message

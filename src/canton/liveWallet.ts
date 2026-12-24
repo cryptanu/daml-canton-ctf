@@ -14,6 +14,7 @@ import {
   ENT_FLAG,
   ENT_FLAG_PROOF,
   MOD_FLAG_ISSUER,
+  byPackageName,
   templateId,
   type FlagPayload,
   type FlagProofRecord,
@@ -244,7 +245,7 @@ export class DamlnautLiveLedger {
       commands: [
         {
           ExerciseCommand: {
-            templateId: target.templateId,
+            templateId: byPackageName(target.templateId),
             contractId: target.contractId,
             choice,
             choiceArgument,

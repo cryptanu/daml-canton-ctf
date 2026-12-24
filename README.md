@@ -1,7 +1,7 @@
 # Damlnaut
 
 Find the bug in the Daml. Damlnaut is a capture-the-flag game for Daml security:
-you read a small vulnerable contract, exploit it on a live Canton ledger, and a
+you read a small flawed contract, exploit it on a live Canton ledger, and a
 verifier contract mints you a flag.
 
 **Play:** [damlnaut.up.railway.app](https://damlnaut.up.railway.app).
@@ -13,16 +13,18 @@ Want to add a case? See [CONTRIBUTING.md](CONTRIBUTING.md). Licensed under the
 
 ## Cases
 
-| # | Case | Difficulty | Based on |
-|---|---|---|---|
-| 0 | The bare proof | Warm-up | Walkthrough, no bug |
-| 1 | Market Rebinding | Easy | |
-| 2 | Stale Order | Easy | Published 2025 review of an order-matching engine |
-| 3 | Negative Remainder | Medium | Published 2025 and 2026 reviews of token holding paths |
-| 4 | Forged Callback | Hard | Published 2026 review of a cross-chain integration |
+| # | Case | Difficulty |
+|---|---|---|
+| 0 | The bare proof | Warm-up |
+| 1 | Settlement Day | Easy |
+| 2 | Order Book | Easy |
+| 3 | Prize Vault | Medium |
+| 4 | The Relayer | Hard |
 
-The bug and its fix are in the comments of each `daml/Damlnaut/LevelN.daml`, so
-read the code in the game if you don't want spoilers.
+**Spoilers:** this repository contains the solutions. To solve the cases yourself,
+play in the game and stay out of `daml/Solution*.daml`, `scripts/demo-solve.mts`,
+`src/cases.ts`, `shared/damlnaut.ts`, `server/ledgerContext.ts`, `docs/level-notes.md`,
+`docs/walkthrough.mp4`, the built packages in `packages/` and the git history.
 
 ## How it works
 
@@ -77,12 +79,12 @@ the game API refuse callers who are not signed in.
 ## Files
 
 ```text
-daml/Damlnaut/LevelN.daml        the vulnerable contracts
+daml/Damlnaut/LevelN.daml        the contracts players read, without notes on the bug
 daml/Damlnaut/FlagIssuer.daml    proof, flag and verifier contracts
-daml/Solution*.daml              scripted exploits and controls
+daml/Solution*.daml              scripted exploits and controls (spoilers)
 packages/                        built DARs, uploaded by the backend at boot
 
-src/cases.ts                     case text, hints and reports
+src/cases.ts                     case text, hints and reports (spoilers)
 src/ui/Moves.tsx                 the attack panel of each case
 src/useGame.ts                   player session and the sign-then-verify flow
 src/canton/liveWallet.ts         wallet and ledger access
@@ -126,7 +128,7 @@ Deploy:
 ```sh
 # 1. Local: keep the sandbox running.
 ./damlw build
-canton sandbox --json-api-port 7575 --dar .daml/dist/daml-canton-ctf-0.1.0.dar
+canton sandbox --json-api-port 7575 --dar packages/daml-canton-ctf-0.3.1.dar
 
 # 2. New terminal: tunnel Canton to a public HTTPS URL.
 ngrok http 7575

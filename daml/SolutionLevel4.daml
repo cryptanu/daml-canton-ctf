@@ -4,7 +4,7 @@ import Daml.Script
 import Damlnaut.FlagIssuer
 import Damlnaut.Level4
 
--- Reference solve for Level 4 (Forged Callback). Used by `daml test` only.
+-- Reference solve for Level 4 (The Relayer). Used by `daml test` only.
 
 data Bridge = Bridge with
   curator    : Party
