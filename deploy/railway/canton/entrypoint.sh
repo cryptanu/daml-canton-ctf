@@ -11,6 +11,20 @@ if [ -z "${POSTGRES_HOST:-}" ]; then
     echo "embedded Postgres needs a volume mounted at /var/lib/postgresql/data (or set POSTGRES_HOST)" >&2
     exit 1
   fi
+  # A safety net for moving an existing database into this service where the
+  # host offers no volume backups: LEDGER_SAFETY_COPY=1 keeps a copy beside it
+  # before Postgres first opens it, and LEDGER_SAFETY_COPY=remove deletes it.
+  copy="${PGDATA}.before-move"
+  case "${LEDGER_SAFETY_COPY:-}" in
+    1)
+      if [ -d "$PGDATA" ] && [ ! -e "$copy" ]; then
+        echo "copying the database to ${copy} before first use"
+        rm -rf "${copy}.tmp"
+        cp -a "$PGDATA" "${copy}.tmp"
+        mv "${copy}.tmp" "$copy"
+      fi ;;
+    remove) rm -rf "$copy" "${copy}.tmp" ;;
+  esac
   export POSTGRES_HOST=127.0.0.1
   docker-entrypoint.sh postgres -c listen_addresses=127.0.0.1 -p "$POSTGRES_PORT" \
     -c shared_buffers=32MB &
@@ -40,6 +54,17 @@ elif [ -n "${RAILWAY_ENVIRONMENT_ID:-}" ] && [ "${LEDGER_AUTH:-}" != off ]; then
 else
   echo "WARNING: LEDGER_JWKS_URL is not set; the ledger API accepts calls from anyone who can reach it" >&2
 fi
+
+# Start fast, because every wake from sleep is a cold start: skip the slow
+# optimising compiler, and reuse the class archive made when the image was
+# built (build-class-archive.sh). The JVM ignores an archive it cannot use.
+JAVA_OPTS="${JAVA_OPTS:-} -XX:TieredStopAtLevel=1"
+if [ -n "${CANTON_CLASS_ARCHIVE_DUMP:-}" ]; then
+  JAVA_OPTS="$JAVA_OPTS -XX:ArchiveClassesAtExit=${CANTON_CLASS_ARCHIVE_DUMP}"
+elif [ -s /opt/canton/classes.jsa ] && [ "${CANTON_CLASS_ARCHIVE:-}" != off ]; then
+  JAVA_OPTS="$JAVA_OPTS -XX:SharedArchiveFile=/opt/canton/classes.jsa -Xlog:cds=off -Xlog:cds+dynamic=off"
+fi
+export JAVA_OPTS
 
 echo "waiting for postgres at ${POSTGRES_HOST}:${POSTGRES_PORT}"
 for _ in $(seq 1 180); do

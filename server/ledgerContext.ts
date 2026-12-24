@@ -160,15 +160,27 @@ export class LedgerContext {
     return found;
   }
 
-  /** Upload every local DAR. Canton treats re-uploads of known packages as no-ops. */
-  async uploadLocalDars(): Promise<string[]> {
+  /**
+   * Upload the local DARs a participant does not have yet. `force` uploads
+   * them all. Checking first matters because this runs on every wake from
+   * sleep, and an upload costs seconds even when nothing changes.
+   */
+  async uploadLocalDars(force = false): Promise<string[]> {
     const uploaded: string[] = [];
     const clients = this.playerClient ? [this.client, this.playerClient] : [this.client];
+    const known = force ? null : await Promise.all(clients.map(async (c) => new Set(await c.listPackageIds())));
     for (const file of await this.listLocalDars()) {
-      const bytes = new Uint8Array(await readFile(file));
-      // Every participant that will touch these templates must have the package vetted.
-      for (const c of clients) await c.uploadDar(bytes);
-      uploaded.push(file);
+      const bytes = await readFile(file);
+      // A DAR is a zip of packages, each stored under a name ending in its id.
+      const ids = [...bytes.toString('latin1').matchAll(/([0-9a-f]{64})\.dalf/g)].map((m) => m[1]);
+      let sent = false;
+      for (const [index, c] of clients.entries()) {
+        // Every participant that will touch these templates must have the package vetted.
+        if (known && ids.length > 0 && ids.every((id) => known[index].has(id))) continue;
+        await c.uploadDar(new Uint8Array(bytes));
+        sent = true;
+      }
+      if (sent) uploaded.push(file);
     }
     return uploaded;
   }
@@ -234,10 +246,11 @@ export class LedgerContext {
       // player creates a party; it must already exist.
       // The gateway connects to the player participant when there is one.
       await (this.playerClient ?? this.client).ensureUser(process.env.GATEWAY_LEDGER_USER ?? 'damlnaut-user');
-      const flagIssuers: Record<string, string> = {};
-      for (const config of LEVEL_ISSUER_CONFIGS) {
-        flagIssuers[config.level] = await this.ensureFlagIssuer(issuer, config);
-      }
+      const flagIssuers = Object.fromEntries(
+        await Promise.all(
+          LEVEL_ISSUER_CONFIGS.map(async (config) => [config.level, await this.ensureFlagIssuer(issuer, config)] as const),
+        ),
+      );
       this.state = {
         jsonApiUrl: this.jsonApiUrl,
         issuer,

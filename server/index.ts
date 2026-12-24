@@ -22,6 +22,21 @@ async function bootWithRetry() {
 }
 void bootWithRetry();
 
+// The host puts a service to sleep after a few minutes without traffic, and
+// waking takes a while. Once something has woken this backend, keep the ledger
+// and the wallet gateway up for a stretch, so a visitor who steps away, or the
+// next visitor, does not wait again. An open game page extends it by itself.
+const stayAwakeMs = Number(process.env.STAY_AWAKE_MINUTES ?? 120) * 60_000;
+const gateway = (process.env.GUEST_OIDC_REDIRECT_ORIGINS ?? '').split(',')[0]?.trim();
+const startedAt = Date.now();
+const keepAwake = () => {
+  if (Date.now() - startedAt > stayAwakeMs) return clearInterval(keepAwakeTimer);
+  void ledger.isAwake();
+  if (gateway) void fetch(`${gateway}/login/`, { signal: AbortSignal.timeout(20_000) }).catch(() => undefined);
+};
+const keepAwakeTimer = setInterval(keepAwake, 3 * 60_000);
+keepAwake(); // also wakes both right away, in parallel with our own start
+
 app.listen(port, () => {
   console.log(`damlnaut backend listening on http://localhost:${port}`);
   console.log(`  json ledger api : ${jsonApiUrl}`);

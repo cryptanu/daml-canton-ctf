@@ -52,8 +52,7 @@ POSTGRES_PASSWORD=<random>
 LEDGER_JWKS_URL=https://<backend-domain>/oidc/jwks
 ```
 `LEDGER_JWKS_URL` is where Canton gets the public key it checks every caller's token
-against. The service refuses to start without it. Use the backend's public address, not
-its private one: a request over the private network does not wake a sleeping backend.
+against. The service refuses to start without it.
 Postgres listens only inside the container. The service refuses to start without
 its volume, so a forgotten volume cannot silently wipe the ledger. If
 `POSTGRES_HOST` is set, `canton` uses that external Postgres instead (the old
@@ -141,10 +140,21 @@ Check it: open a case, make a move, approve in the wallet window.
 
 ## Sleeping
 
-Turn on Serverless for `canton`, `backend`, `gateway` and the frontend. A service
-sleeps after its outgoing traffic stops for a few minutes. An open page keeps the
-stack awake while someone is using it, and stops after 20 idle minutes. A visit wakes
-everything; the page shows "Ledger is waking up" meanwhile.
+Turn on Serverless for `canton`, `backend`, `gateway` and the frontend, then deploy
+each one: the setting only applies to a container made after it was set. A service
+sleeps 5 to 10 minutes after its traffic stops. A visit wakes everything; the page
+shows "Ledger is waking up" meanwhile.
+
+Waking is a cold start, so two things keep it rare and short:
+
+- Once woken, the backend keeps the ledger and the gateway up for two hours
+  (`STAY_AWAKE_MINUTES` on `backend`, default 120; 0 turns it off). An open page
+  extends that while someone is playing, and stops after 20 idle minutes.
+- The `canton` image starts its JVM from a class archive made at build time
+  (`deploy/railway/canton/build-class-archive.sh`) and the backend skips package
+  uploads the ledger already has.
+
+Each wake therefore costs about two hours of running time for the three services.
 
 Anything that polls `/api/health`, such as an uptime monitor, keeps the stack awake
 and brings back the full cost.
@@ -153,7 +163,10 @@ and brings back the full cost.
 
 The old layout ran `postgres` as its own service. To move without losing the ledger:
 
-1. Back up the `postgres` volume.
+1. Back up the `postgres` volume. Volume backups need a Pro workspace; without one,
+   set `LEDGER_SAFETY_COPY=1` on `canton` for the first deploy in step 6. It copies the
+   database to a folder beside it before Postgres opens it. Once step 7 passes, set it
+   to `remove`, deploy `canton` again, and delete the variable.
 2. Set `GUEST_OIDC_PRIVATE_KEY` and `ALLOWED_ORIGINS` on `backend`, and `LEDGER_JWKS_URL` on `canton`.
 3. Give `canton` its own literal `POSTGRES_PASSWORD` (the current value).
 4. Stop `canton`, then `postgres`. Two Postgres servers must never share the volume.

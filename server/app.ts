@@ -175,7 +175,7 @@ export function createApp(): express.Express {
 
   app.post('/api/admin/packages', requireAdmin, async (_req, res) => {
     try {
-      const uploaded = await ledger.uploadLocalDars();
+      const uploaded = await ledger.uploadLocalDars(true);
       res.json({ uploaded });
     } catch (error) {
       respondWithError(res, error);

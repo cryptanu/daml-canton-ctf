@@ -25,11 +25,13 @@ COPY --from=jre /opt/java/openjdk /opt/java/openjdk
 COPY --from=canton-dist /canton /opt/canton
 COPY deploy/railway/postgres/init.sql /docker-entrypoint-initdb.d/01-init.sql
 COPY deploy/railway/canton/storage.conf /config/storage.conf
-COPY deploy/railway/canton/entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
+COPY deploy/railway/canton/entrypoint.sh deploy/railway/canton/build-class-archive.sh /
+RUN chmod +x /entrypoint.sh /build-class-archive.sh
 ENV JAVA_HOME=/opt/java/openjdk PATH="/opt/java/openjdk/bin:${PATH}" \
     PGDATA=/var/lib/postgresql/data/pgdata \
     JAVA_OPTS="-Xmx2g" POSTGRES_PORT=5432 POSTGRES_USER=canton
+# Makes later starts faster; see the script. Never fails the build.
+RUN /build-class-archive.sh
 EXPOSE 7575
 ENTRYPOINT ["/entrypoint.sh"]
 CMD []

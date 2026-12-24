@@ -4,7 +4,7 @@ Find the bug in the Daml. Damlnaut is a capture-the-flag game for Daml security:
 you read a small vulnerable contract, exploit it on a live Canton ledger, and a
 verifier contract mints you a flag.
 
-**Play:** [adventurous-warmth-production-c243.up.railway.app](https://adventurous-warmth-production-c243.up.railway.app).
+**Play:** [damlnaut.up.railway.app](https://damlnaut.up.railway.app).
 No account or wallet needed; your first move signs you in as a guest. The ledger
 may sleep when nobody is playing and then takes about half a minute to wake.
 
