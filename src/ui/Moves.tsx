@@ -4,6 +4,7 @@ import { useState } from 'react';
 import {
   CHOICE_BUY,
   CHOICE_DELIVER,
+  CHOICE_OPEN,
   CHOICE_SETTLE,
   CHOICE_SPLIT,
   CHOICE_SUBMIT_LEVEL0,
@@ -18,6 +19,7 @@ import {
   ENT_PRIZE_VAULT,
   ENT_RECEIPT,
   LEVEL1_MARKET_CONFIGS,
+  LEVEL1_POSITION_SIZE,
   LEVEL2_ORDER_CONFIGS,
   LEVEL3_ISSUED_AMOUNT,
   LEVEL3_VAULT_PRICE,
@@ -121,46 +123,22 @@ export function MovePanel(props: PanelProps) {
   }
 }
 
-const uniqueId = (c: Case) => `${c.tag}-${crypto.randomUUID().slice(0, 8)}`;
-
 function ProofMoves({ c, state, account, play }: PanelProps) {
-  const instance = pick(state.contracts, MOD_LEVEL0, ENT_LEVEL0_INSTANCE)[0];
   return (
     <>
-      <ol className="two-step">
-        <li className={instance ? 'step-done' : 'step-now'}>Create your Level0Instance</li>
-        <li className={instance ? 'step-now' : ''}>Exercise SubmitLevel0 on it</li>
-      </ol>
-      {instance ? (
-        <Run
-          state={state}
-          account={account}
-          label="Submit the proof"
-          onClick={() =>
-            play({
-              label: 'Submitted the proof',
-              run: (ledger, contracts) =>
-                ledger.exercise('l0-submit', c.tag, need(pick(contracts, MOD_LEVEL0, ENT_LEVEL0_INSTANCE)[0], 'Your instance'), CHOICE_SUBMIT_LEVEL0, {}),
-            })
-          }
-        />
-      ) : (
-        <Run
-          state={state}
-          account={account}
-          label="Create the instance"
-          onClick={() =>
-            play({
-              label: 'Created the instance',
-              run: async (ledger, contracts) => {
-                // A returning player may already have one.
-                if (!pick(contracts, MOD_LEVEL0, ENT_LEVEL0_INSTANCE)[0]) await ledger.createLevel0Instance(uniqueId(c));
-                return { updateId: null, proof: null };
-              },
-            })
-          }
-        />
-      )}
+      <p className="panel-note">The curator hands you a Level0Instance. Exercise SubmitLevel0 on it.</p>
+      <Run
+        state={state}
+        account={account}
+        label="Submit the proof"
+        onClick={() =>
+          play({
+            label: 'Submitted the proof',
+            run: (ledger, contracts) =>
+              ledger.exercise('l0-submit', c.tag, need(pick(contracts, MOD_LEVEL0, ENT_LEVEL0_INSTANCE)[0], 'Your instance'), CHOICE_SUBMIT_LEVEL0, {}),
+          })
+        }
+      />
     </>
   );
 }
@@ -212,10 +190,12 @@ function MarketMoves({ c, state, account, play }: PanelProps) {
             play({
               label: `Opened a position on ${HOME_MARKET}`,
               run: async (ledger, contracts) => {
-                if (!pick(contracts, MOD_LEVEL1, ENT_POSITION)[0]) {
-                  await ledger.createLevel1Position(market(contracts, HOME_MARKET).contractId, uniqueId(c));
-                }
-                return { updateId: null, proof: null };
+                // A returning player may already hold one.
+                if (pick(contracts, MOD_LEVEL1, ENT_POSITION)[0]) return { updateId: null, proof: null };
+                return ledger.exercise('l1-open', c.tag, market(contracts, HOME_MARKET), CHOICE_OPEN, {
+                  size: LEVEL1_POSITION_SIZE,
+                  instanceId: `${c.tag}-${crypto.randomUUID().slice(0, 8)}`,
+                });
               },
             })
           }

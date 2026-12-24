@@ -1,24 +1,38 @@
+// Does the ledger keep its state across a restart?
+//   npx tsx scripts/persistence-check.mts          play, and record what exists
+//   (restart the stack)
+//   npx tsx scripts/persistence-check.mts verify   check it is all still there
+// Runs as the backend does, so it needs the backend's environment
+// (DAML_JSON_API_URL, and GUEST_OIDC_PRIVATE_KEY when the ledger checks tokens).
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { LedgerContext } from '../server/ledgerContext.ts';
-import { templateId } from '../shared/damlnaut.ts';
+import { LEDGER_USER, LedgerContext } from '../server/ledgerContext.ts';
+import { DAML_JSON_API_URL_DEFAULT } from '../shared/damlnaut.ts';
+import type { CreatedEvent } from '../shared/jsonLedgerApi.ts';
 
-const ledger = new LedgerContext('http://127.0.0.1:17575');
-const statePath = new URL("../deploy/persistence/evidence.json", import.meta.url);
+const ledger = new LedgerContext(process.env.DAML_JSON_API_URL ?? DAML_JSON_API_URL_DEFAULT);
+const statePath = new URL('../deploy/persistence/evidence.json', import.meta.url);
 const boot = await ledger.ensureReady();
-const cid = (events, entity) => {
-  const event = events.find(e => e.templateId.endsWith(`:${entity}`));
+const one = (events: CreatedEvent[], entity: string, symbol?: string) => {
+  const event = events.find((e) => e.templateId.endsWith(`:${entity}`) && (!symbol || e.createArgument.symbol === symbol));
   assert(event, `Missing ${entity}`);
-  return event.contractId;
+  return event;
 };
-const submit = async (party, command) => ledger.client.submitAndWait({
-  userId: 'damlnaut-app', commandId: randomUUID(), actAs: [party], commands: [command],
-});
-const allocate = async () => (await ledger.client.allocateParty({
-  partyIdHint: `persist-${randomUUID()}`,
-  synchronizerId: await ledger.resolveSynchronizerId(),
-})).partyDetails.party;
+const exercise = (party: string, target: CreatedEvent, choice: string, choiceArgument: Record<string, unknown>) =>
+  ledger.client.submitAndWait({
+    userId: LEDGER_USER,
+    commandId: randomUUID(),
+    actAs: [party],
+    commands: [{ ExerciseCommand: { templateId: target.templateId, contractId: target.contractId, choice, choiceArgument } }],
+  });
+const allocate = async () => {
+  const { party } = (
+    await ledger.client.allocateParty({ partyIdHint: `persist-${randomUUID()}`, synchronizerId: await ledger.resolveSynchronizerId() })
+  ).partyDetails;
+  await ledger.client.grantActAs(LEDGER_USER, party);
+  return party;
+};
 
 if (process.argv[2] === 'verify') {
   const prior = JSON.parse(await readFile(statePath, 'utf8'));
@@ -26,42 +40,34 @@ if (process.argv[2] === 'verify') {
   assert.deepEqual(boot.flagIssuers, prior.flagIssuers);
   assert.equal(await ledger.resolveSynchronizerId(), prior.synchronizer);
   for (const item of prior.contracts) {
-    assert(await ledger.partyExists(item.party));
     const events = await ledger.client.activeContractsFor(item.party);
-    assert(events.some(e => e.contractId === item.cid), `Lost ${item.cid}`);
+    assert(events.some((e) => e.contractId === item.cid), `Lost ${item.cid}`);
   }
   await allocate();
   console.log('PASS: identical issuer, issuer contracts, synchronizer, player parties and recorded contracts; new write succeeded.');
 } else {
-  const contracts = [];
+  const contracts: { party: string; cid: string }[] = [];
   const party = await allocate();
-  await submit(party, { CreateAndExerciseCommand: {
-    templateId: templateId('Damlnaut.Level0', 'Level0Instance'),
-    createArguments: { player: party, issuer: boot.issuer, instanceId: randomUUID(), instructions: 'Persistence test' },
-    choice: 'SubmitLevel0', choiceArgument: {},
-  }});
-  const zero = await ledger.verifyLevel0(party);
+  await exercise(party, one(await ledger.bootstrapLevel(0, party), 'Level0Instance'), 'SubmitLevel0', {});
+  const zero = await ledger.verifyLevel(0, party);
   assert(zero.flag, zero.message);
   contracts.push({ party, cid: zero.flag.contractId });
   for (const symbol of ['ALPHA', 'BETA', 'GAMMA']) {
     const player = await allocate();
-    const markets = await ledger.bootstrapLevel1(player);
-    assert.equal(markets.length, 3);
-    const alpha = markets.find(e => e.createArgument.symbol === 'ALPHA');
-    const target = markets.find(e => e.createArgument.symbol === symbol);
-    assert(alpha && target);
-    await submit(player, { CreateAndExerciseCommand: {
-      templateId: templateId('Damlnaut.Level1', 'Position'),
-      createArguments: { player, curator: boot.issuer, market: alpha.contractId, size: '1.0', instanceId: randomUUID() },
-      choice: 'Settle', choiceArgument: { marketCid: target.contractId },
-    }});
-    const result = await ledger.verifyLevel1(player);
+    const markets = await ledger.bootstrapLevel(1, player);
+    await exercise(player, one(markets, 'Market', 'ALPHA'), 'Open', { size: '1.0', instanceId: randomUUID() });
+    const target = one(markets, 'Market', symbol);
+    await exercise(player, one(await ledger.bootstrapLevel(1, player), 'Position'), 'Settle', { marketCid: target.contractId });
+    const result = await ledger.verifyLevel(1, player);
     assert.equal(Boolean(result.flag), symbol !== 'ALPHA', result.message);
     contracts.push({ party: player, cid: target.contractId });
     if (result.flag) contracts.push({ party: player, cid: result.flag.contractId });
     console.log(`PASS: ${symbol} submission succeeds, flag=${Boolean(result.flag)}`);
   }
-  await writeFile(statePath, JSON.stringify({ issuer: boot.issuer, flagIssuers: boot.flagIssuers,
-    synchronizer: await ledger.resolveSynchronizerId(), contracts }, null, 2));
+  await mkdir(new URL('.', statePath), { recursive: true });
+  await writeFile(
+    statePath,
+    JSON.stringify({ issuer: boot.issuer, flagIssuers: boot.flagIssuers, synchronizer: await ledger.resolveSynchronizerId(), contracts }, null, 2),
+  );
   console.log('PASS: Level 0 flag and Level 1 outcomes; saved persistence evidence.');
 }

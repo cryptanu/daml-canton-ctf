@@ -1,11 +1,11 @@
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { JsonApiClient, type CreatedEvent } from '../shared/jsonLedgerApi.js';
+import { serviceToken } from './keys.js';
 import {
   CHOICE_ISSUE_FLAG,
   DAML_JSON_API_URL_DEFAULT,
   DAMLNAUT_ISSUER_HINT,
-  DAMLNAUT_USER_ID,
   ENT_FLAG,
   ENT_FLAG_ISSUER,
   ENT_FLAG_PROOF,
@@ -17,6 +17,7 @@ import {
   ENT_POSITION,
   ENT_PRIZE_VAULT,
   ENT_RECEIPT,
+  ENT_LEVEL0_INSTANCE,
   LEVEL0_LEVEL_TAG,
   LEVEL1_LEVEL_TAG,
   LEVEL1_MARKET_CONFIGS,
@@ -28,6 +29,7 @@ import {
   LEVEL4_LEVEL_TAG,
   LEVEL_ISSUER_CONFIGS,
   MOD_FLAG_ISSUER,
+  MOD_LEVEL0,
   MOD_LEVEL1,
   MOD_LEVEL2,
   MOD_LEVEL3,
@@ -35,6 +37,12 @@ import {
   templateId,
   type LevelIssuerConfig,
 } from '../shared/damlnaut.js';
+
+// The ledger user the backend acts as. Canton creates `participant_admin`
+// itself; the backend needs its admin rights to create guests and upload
+// packages, and is given the right to act as the curator at boot.
+export const LEDGER_USER = process.env.LEDGER_USER ?? 'participant_admin';
+const ledgerToken = () => serviceToken(LEDGER_USER);
 
 // LedgerContext owns the backend's identity on the Canton ledger. It
 // allocates a stable damlnaut-issuer party the first time the backend
@@ -65,10 +73,10 @@ export class LedgerContext {
 
   constructor(jsonApiUrl: string = DAML_JSON_API_URL_DEFAULT) {
     this.jsonApiUrl = jsonApiUrl;
-    this.client = new JsonApiClient({ baseUrl: jsonApiUrl });
+    this.client = new JsonApiClient({ baseUrl: jsonApiUrl, token: ledgerToken });
     const playerUrl = (process.env.PLAYER_JSON_API_URL ?? '').trim();
     this.playerJsonApiUrl = playerUrl && playerUrl !== jsonApiUrl ? playerUrl : null;
-    this.playerClient = this.playerJsonApiUrl ? new JsonApiClient({ baseUrl: this.playerJsonApiUrl }) : null;
+    this.playerClient = this.playerJsonApiUrl ? new JsonApiClient({ baseUrl: this.playerJsonApiUrl, token: ledgerToken }) : null;
     this.state = {
       jsonApiUrl,
       issuer: '',
@@ -82,17 +90,17 @@ export class LedgerContext {
     return { ...this.state, flagIssuers: { ...this.state.flagIssuers } };
   }
 
-  /**
-   * Does `party` still exist on this participant? Used to validate a
-   * localStorage-restored party id before the browser trusts it.
-   */
-  async partyExists(party: string): Promise<boolean> {
-    try {
-      const parties = await this.client.listParties();
-      return parties.some((p) => p.party === party);
-    } catch {
-      return false;
-    }
+  private guestParties = new Map<string, string>();
+
+  /** The party a signed-in guest plays as, or null if the guest is unknown. */
+  async partyOfGuest(userId: string): Promise<string | null> {
+    const known = this.guestParties.get(userId);
+    if (known) return known;
+    const [party] = await (this.playerClient ?? this.client).userActAsParties(userId).catch(() => []);
+    if (!party) return null;
+    if (this.guestParties.size > 5000) this.guestParties.clear();
+    this.guestParties.set(userId, party);
+    return party;
   }
 
   async ensureReady(): Promise<BootstrapState> {
@@ -220,6 +228,8 @@ export class LedgerContext {
         if (uploaded.length) console.log(`[damlnaut] uploaded DARs: ${uploaded.join(', ')}`);
       }
       const issuer = await this.resolveIssuerParty();
+      await this.client.grantActAs(LEDGER_USER, issuer);
+      await this.client.grantReadAsAnyParty(LEDGER_USER);
       // Wallet Gateway grants party rights to this participant user when a
       // player creates a party; it must already exist.
       // The gateway connects to the player participant when there is one.
@@ -297,8 +307,8 @@ export class LedgerContext {
   }
 
   private async ensureFlagIssuer(issuer: string, config: LevelIssuerConfig): Promise<string> {
-    const events = await this.client.activeContractsFor(issuer);
     const tid = templateId(MOD_FLAG_ISSUER, ENT_FLAG_ISSUER);
+    const events = await this.client.activeContractsFor(issuer, { templates: [tid] });
     const match = events.find(
       (event) =>
         matchesTemplateId(event.templateId, tid) &&
@@ -308,7 +318,7 @@ export class LedgerContext {
     if (match) return match.contractId;
 
     const submit = await this.client.submitAndWait({
-      userId: DAMLNAUT_USER_ID,
+      userId: LEDGER_USER,
       commandId: `flag-issuer-boot-${config.level}-${Date.now()}`,
       actAs: [issuer],
       commands: [
@@ -327,6 +337,7 @@ export class LedgerContext {
     });
     const after = await this.client.activeContractsFor(issuer, {
       atOffset: submit.completionOffset,
+      templates: [tid],
     });
     const fresh = after.find(
       (event) =>
@@ -341,85 +352,7 @@ export class LedgerContext {
   }
 
   // ---------------------------------------------------------------------------
-  // Level 0 — verifier
-  // ---------------------------------------------------------------------------
-
-  async verifyLevel0(solver: string): Promise<VerifyOutcome> {
-    return this.verifyGeneric(solver, LEVEL0_LEVEL_TAG);
-  }
-
-  // ---------------------------------------------------------------------------
-  // Level 1 — market seeding + verifier
-  // ---------------------------------------------------------------------------
-
-  /**
-   * Seed the configured Level 1 markets for `player` if they don't already exist.
-   * These markets are signed by the issuer (curator) and observed by the
-   * player, which is what makes them settleable through the vulnerable
-   * Position.Settle choice.
-   */
-  async bootstrapLevel1(player: string): Promise<CreatedEvent[]> {
-    const state = await this.ensureReady();
-    const marketTid = templateId(MOD_LEVEL1, ENT_MARKET);
-
-    const seed = async (symbol: string, price: string) => {
-      // First: does a Market with this symbol observed by the player
-      // already exist? If so, skip creation.
-      const existing = await this.client.activeContractsFor(state.issuer);
-      const found = existing.find(
-        (event) =>
-          matchesTemplateId(event.templateId, marketTid) &&
-          (event.createArgument.player as string) === player &&
-          (event.createArgument.symbol as string) === symbol,
-      );
-      if (found) return found;
-
-      const submit = await this.client.submitAndWait({
-        userId: DAMLNAUT_USER_ID,
-        commandId: `mkt-${symbol}-${player.slice(-6)}-${Date.now()}`,
-        actAs: [state.issuer],
-        commands: [
-          {
-            CreateCommand: {
-              templateId: marketTid,
-              createArguments: {
-                curator: state.issuer,
-                player,
-                symbol,
-                price,
-              },
-            },
-          },
-        ],
-      });
-      const after = await this.client.activeContractsFor(state.issuer, {
-        atOffset: submit.completionOffset,
-      });
-      const fresh = after.find(
-        (event) =>
-          matchesTemplateId(event.templateId, marketTid) &&
-          (event.createArgument.player as string) === player &&
-          (event.createArgument.symbol as string) === symbol,
-      );
-      if (!fresh) {
-        throw new Error(`Market ${symbol} was created for ${player} but is not visible.`);
-      }
-      return fresh;
-    };
-
-    const markets: CreatedEvent[] = [];
-    for (const config of LEVEL1_MARKET_CONFIGS) {
-      markets.push(await seed(config.symbol, config.price));
-    }
-    return markets;
-  }
-
-  async verifyLevel1(solver: string): Promise<VerifyOutcome> {
-    return this.verifyGeneric(solver, LEVEL1_LEVEL_TAG);
-  }
-
-  // ---------------------------------------------------------------------------
-  // Levels 2-4 — curator-signed fixtures seeded per player, generic verifier
+  // Curator-signed fixtures seeded per player, and the verifier
   // ---------------------------------------------------------------------------
 
   /**
@@ -427,27 +360,39 @@ export class LedgerContext {
    * every active contract of that level's templates that concerns the player.
    * Idempotent: a fixture is created only when no matching contract is active.
    */
-  async bootstrapLevel(level: GenericLevel, player: string): Promise<CreatedEvent[]> {
+  async bootstrapLevel(level: Level, player: string): Promise<CreatedEvent[]> {
     const state = await this.ensureReady();
     const issuer = state.issuer;
     const spec = LEVEL_FIXTURES[level];
     for (const fixture of spec.fixtures(issuer, player)) {
-      const active = await this.client.activeContractsFor(issuer);
+      const active = await this.curatedFor(player, issuer);
       if (active.some((event) => fixture.exists(event, player))) continue;
       await this.client.submitAndWait({
-        userId: DAMLNAUT_USER_ID,
+        userId: LEDGER_USER,
         commandId: `seed-${level}-${fixture.name}-${player.slice(-6)}-${Date.now()}`,
         actAs: [issuer],
         commands: [{ CreateCommand: { templateId: fixture.templateId, createArguments: fixture.args } }],
       });
     }
-    // Read as the issuer: it signs every fixture, and in a multi-participant
-    // setup this participant cannot read as the player.
-    const after = await this.client.activeContractsFor(issuer);
+    const after = await this.curatedFor(player, issuer);
     return after.filter((event) => spec.belongsTo(event, player));
   }
 
-  async verifyLevel(level: GenericLevel, solver: string): Promise<VerifyOutcome> {
+  /**
+   * The player's active contracts that the curator signed. Anything a player
+   * wrote alone must not count as a fixture or a proof.
+   *
+   * Read as the player, so the answer stays small however many people play:
+   * Canton returns at most 200 contracts per call. With a second participant
+   * the player lives there and offsets differ, so read as the curator instead;
+   * that setup is for demos and stops working past 200 curator contracts.
+   */
+  private async curatedFor(player: string, issuer: string, options?: { atOffset?: number }): Promise<CreatedEvent[]> {
+    const events = await this.client.activeContractsFor(this.playerClient ? issuer : player, options);
+    return events.filter((event) => event.signatories?.includes(issuer));
+  }
+
+  async verifyLevel(level: Level, solver: string): Promise<VerifyOutcome> {
     return this.verifyGeneric(solver, LEVEL_FIXTURES[level].tag);
   }
 
@@ -461,7 +406,7 @@ export class LedgerContext {
    */
   private async verifyGeneric(solver: string, level: string): Promise<VerifyOutcome> {
     const state = await this.ensureReady();
-    const issuerEvents = await this.client.activeContractsFor(state.issuer);
+    const issuerEvents = await this.curatedFor(solver, state.issuer);
     const config = LEVEL_ISSUER_CONFIGS.find((entry) => entry.level === level);
     if (!config) {
       return {
@@ -482,14 +427,6 @@ export class LedgerContext {
     const proof =
       proofs.find((event) => (event.createArgument.proof as string) === config.expectedProof) ??
       proofs[0];
-    if (!proof) {
-      return {
-        proof: null,
-        flag: null,
-        message: `No ${level} FlagProof visible to the issuer yet.`,
-      };
-    }
-
     const flagTid = templateId(MOD_FLAG_ISSUER, ENT_FLAG);
     const existingFlag = issuerEvents.find(
       (event) =>
@@ -497,11 +434,21 @@ export class LedgerContext {
         (event.createArgument.solver as string) === solver &&
         (event.createArgument.level as string) === level,
     );
+    // A flag stands whatever happened to the proof behind it: flags minted
+    // before proofs were curator-signed have no proof that still counts.
     if (existingFlag) {
       return {
-        proof,
+        proof: proof ?? null,
         flag: existingFlag,
         message: `Flag was already minted for this solver at ${level}.`,
+      };
+    }
+
+    if (!proof) {
+      return {
+        proof: null,
+        flag: null,
+        message: `No ${level} FlagProof visible to the issuer yet.`,
       };
     }
 
@@ -513,7 +460,7 @@ export class LedgerContext {
     let submit;
     try {
       submit = await this.client.submitAndWait({
-        userId: DAMLNAUT_USER_ID,
+        userId: LEDGER_USER,
         commandId: `issue-flag-${level}-${solver.slice(-6)}-${Date.now()}`,
         actAs: [state.issuer],
         commands: [
@@ -531,7 +478,7 @@ export class LedgerContext {
       if (isContractNotFoundError(error)) {
         flagIssuerCid = await this.refreshFlagIssuer(level, state.issuer);
         submit = await this.client.submitAndWait({
-          userId: DAMLNAUT_USER_ID,
+          userId: LEDGER_USER,
           commandId: `issue-flag-retry-${level}-${solver.slice(-6)}-${Date.now()}`,
           actAs: [state.issuer],
           commands: [
@@ -556,9 +503,7 @@ export class LedgerContext {
       }
     }
 
-    const after = await this.client.activeContractsFor(state.issuer, {
-      atOffset: submit.completionOffset,
-    });
+    const after = await this.curatedFor(solver, state.issuer, { atOffset: submit.completionOffset });
     const flag = after.find(
       (event) =>
         matchesTemplateId(event.templateId, flagTid) &&
@@ -598,11 +543,11 @@ export type VerifyOutcome = {
 };
 
 // -----------------------------------------------------------------------------
-// Level 2-4 fixtures
+// Fixtures: what the curator seeds for a player at each level
 // -----------------------------------------------------------------------------
 
-export type GenericLevel = 2 | 3 | 4;
-export const GENERIC_LEVELS: readonly GenericLevel[] = [2, 3, 4];
+export type Level = 0 | 1 | 2 | 3 | 4;
+export const LEVELS: readonly Level[] = [0, 1, 2, 3, 4];
 
 type Fixture = {
   name: string;
@@ -625,7 +570,41 @@ const isTemplate = (event: CreatedEvent, module: string, entity: string) =>
 const instanceIdFor = (level: string, player: string) =>
   `${level}-${player.split('::')[0] ?? player}`.toLowerCase().slice(0, 60);
 
-const LEVEL_FIXTURES: Record<GenericLevel, LevelFixtures> = {
+const LEVEL_FIXTURES: Record<Level, LevelFixtures> = {
+  // Level 0: one instance to submit. Submitting uses it up, so a new one is
+  // seeded whenever the player holds none.
+  0: {
+    tag: LEVEL0_LEVEL_TAG,
+    fixtures: (issuer, player) => [
+      {
+        name: 'instance',
+        templateId: templateId(MOD_LEVEL0, ENT_LEVEL0_INSTANCE),
+        args: {
+          player,
+          issuer,
+          instanceId: instanceIdFor(LEVEL0_LEVEL_TAG, player),
+          instructions: 'Exercise SubmitLevel0 to create the Level 0 proof.',
+        },
+        exists: (event, p) => isTemplate(event, MOD_LEVEL0, ENT_LEVEL0_INSTANCE) && arg(event, 'player') === p,
+      },
+    ],
+    belongsTo: (event, player) => isTemplate(event, MOD_LEVEL0, ENT_LEVEL0_INSTANCE) && arg(event, 'player') === player,
+  },
+  // Level 1: three markets. The player opens a position through one of them.
+  1: {
+    tag: LEVEL1_LEVEL_TAG,
+    fixtures: (issuer, player) =>
+      LEVEL1_MARKET_CONFIGS.map((config) => ({
+        name: config.symbol.toLowerCase(),
+        templateId: templateId(MOD_LEVEL1, ENT_MARKET),
+        args: { curator: issuer, player, symbol: config.symbol, price: config.price },
+        exists: (event, p) =>
+          isTemplate(event, MOD_LEVEL1, ENT_MARKET) && arg(event, 'player') === p && arg(event, 'symbol') === config.symbol,
+      })),
+    belongsTo: (event, player) =>
+      (isTemplate(event, MOD_LEVEL1, ENT_MARKET) || isTemplate(event, MOD_LEVEL1, ENT_POSITION)) &&
+      arg(event, 'player') === player,
+  },
   // Level 2: two live orders and one that expired an hour before seeding.
   // A live order that has itself expired since seeding is replaced, so the
   // control case keeps producing a losing proof.

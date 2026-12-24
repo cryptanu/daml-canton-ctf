@@ -4,12 +4,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   LEVEL1_OPEN_MARKET_SYMBOL,
-  type BootstrapLevel1Response,
   type BootstrapLevelResponse,
   type LedgerRecord,
   type VerifyLevelResponse,
 } from '../shared/damlnaut';
-import { getApiBase, postJson } from './api';
+import { getApiBase, postJson, SignedOutError } from './api';
 import type { Case } from './cases';
 import { useLedgerWake } from './canton/ledgerWake';
 import {
@@ -166,6 +165,13 @@ export function useGame() {
     setStates({});
   };
 
+  /** The backend refused our sign-in: forget it, so the next move signs in afresh. */
+  const expire = (error: unknown) => {
+    if (!(error instanceof SignedOutError)) return;
+    void disconnectLiveWallet();
+    setSession(null);
+  };
+
   const load = useCallback(
     async (c: Case, ledger: DamlnautLiveLedger) => {
       const contracts = await loadContracts(c, ledger);
@@ -183,6 +189,7 @@ export function useGame() {
       try {
         await load(c, session.ledger);
       } catch (error) {
+        expire(error);
         patch(c.tag, () => ({ error: errorMessage(error) }));
       } finally {
         // A move may have started while this was loading.
@@ -223,7 +230,7 @@ export function useGame() {
           return false;
         }
         patch(c.tag, () => ({ phase: 'verifying' }));
-        const verify = await postJson<VerifyLevelResponse>(`/api/levels/${c.num}/verify`, { party: ledger.party });
+        const verify = await postJson<VerifyLevelResponse>(`/api/levels/${c.num}/verify`, ledger.snapshot.accessToken);
         const detail = outcome.proof.payload.proof;
         if (verify.verified) {
           record({ result: 'accepted', detail });
@@ -239,6 +246,7 @@ export function useGame() {
         throw error;
       }
     } catch (error) {
+      expire(error);
       patch(c.tag, () => ({ error: errorMessage(error) }));
       return false;
     } finally {
@@ -262,19 +270,10 @@ export function useGame() {
 
 export type Game = ReturnType<typeof useGame>;
 
+/** The curator's contracts for this case, seeded on first use. */
 async function loadContracts(c: Case, ledger: DamlnautLiveLedger): Promise<LedgerRecord[]> {
-  const body = { party: ledger.party };
-  if (c.num === 0) {
-    const instance = await ledger.findLevel0Instance();
-    return instance ? [instance as unknown as LedgerRecord] : [];
-  }
-  if (c.num === 1) {
-    const seeded = await postJson<BootstrapLevel1Response>('/api/levels/1/bootstrap', body);
-    // The player signs the Position, so read it from the player's own side.
-    const position = await ledger.findLevel1Position();
-    return [...seeded.markets, ...(position ? [position] : [])] as unknown as LedgerRecord[];
-  }
-  return (await postJson<BootstrapLevelResponse>(`/api/levels/${c.num}/bootstrap`, body)).contracts;
+  const path = `/api/levels/${c.num}/bootstrap`;
+  return (await postJson<BootstrapLevelResponse>(path, ledger.snapshot.accessToken)).contracts;
 }
 
 export const HOME_MARKET = LEVEL1_OPEN_MARKET_SYMBOL;

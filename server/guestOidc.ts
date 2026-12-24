@@ -9,8 +9,9 @@
 // The gateway exchanges the code at /token for an RS256 access token and
 // checks it against /jwks.
 //
-// No secret ever reaches the browser. The signing key lives only in the
-// GUEST_OIDC_PRIVATE_KEY variable (base64 of a PKCS#8 PEM RSA key).
+// No secret ever reaches the browser. Tokens are signed with the deployment's
+// one key (see keys.ts), which Canton trusts too: the access token a guest
+// gets here is what lets them act as their own party, and nobody else's.
 //
 // Routes (all under /oidc):
 //   GET  /.well-known/openid-configuration
@@ -18,9 +19,10 @@
 //   POST /token
 //   GET  /jwks
 
-import { createHash, createHmac, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign, timingSafeEqual, type KeyObject } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import express from 'express';
 import rateLimit from 'express-rate-limit';
+import { deriveSecret, publicJwks, signJwt } from './keys.js';
 
 export type GuestOidcOptions = {
   /** Public issuer URL, e.g. https://api.example.com/oidc. Must match the gateway's idp.issuer. */
@@ -33,8 +35,6 @@ export type GuestOidcOptions = {
   audience: string;
   /** Makes the guest ready on Canton: ledger user plus its own party. */
   ensureLedgerUser: (userId: string) => Promise<void>;
-  /** base64 of a PKCS#8 PEM RSA private key. Generated per process if absent. */
-  privateKeyB64?: string;
   tokenTtlSeconds?: number;
 };
 
@@ -50,33 +50,17 @@ type PendingCode = {
 const COOKIE_NAME = 'damlnaut_guest';
 const COOKIE_MAX_AGE_S = 60 * 60 * 24 * 365;
 const CODE_TTL_MS = 60_000;
-const GUEST_ID_RE = /^guest-[0-9a-f]{20}$/;
+export const GUEST_ID_RE = /^guest-[0-9a-f]{20}$/;
+/** How long a sign-in lasts. Canton's max-token-lifetime must not be shorter. */
+export const GUEST_TOKEN_TTL_SECONDS = 8 * 60 * 60;
 
 const b64url = (buf: Buffer | string) => Buffer.from(buf).toString('base64url');
 
-function loadKey(privateKeyB64: string | undefined): { privateKey: KeyObject; generated: boolean } {
-  if (privateKeyB64 && privateKeyB64.trim()) {
-    const pem = Buffer.from(privateKeyB64.trim(), 'base64').toString('utf8');
-    return { privateKey: createPrivateKey(pem), generated: false };
-  }
-  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-  return { privateKey, generated: true };
-}
-
 export function createGuestOidcRouter(opts: GuestOidcOptions): express.Router {
   const issuer = opts.issuer.replace(/\/$/, '');
-  const ttl = opts.tokenTtlSeconds ?? 8 * 60 * 60;
-  const { privateKey, generated } = loadKey(opts.privateKeyB64);
-  if (generated) {
-    console.warn('[guest-oidc] GUEST_OIDC_PRIVATE_KEY not set: using a key generated for this process only. Guest ids and sessions will not survive a restart.');
-  }
-  const publicJwk = createPublicKey(privateKey).export({ format: 'jwk' }) as { n: string; e: string; kty: string };
-  const kid = b64url(createHash('sha256').update(`${publicJwk.n}.${publicJwk.e}`).digest()).slice(0, 16);
-  // Cookie MAC key derived from the signing key, so one variable covers both.
-  const cookieKey = createHash('sha256')
-    .update('damlnaut-guest-cookie:')
-    .update(privateKey.export({ format: 'pem', type: 'pkcs8' }) as string)
-    .digest();
+  const ttl = opts.tokenTtlSeconds ?? GUEST_TOKEN_TTL_SECONDS;
+  // The cookie MAC key follows the signing key, so one variable covers both.
+  const cookieKey = deriveSecret('damlnaut-guest-cookie:');
 
   const codes = new Map<string, PendingCode>();
   const sweep = () => {
@@ -101,13 +85,6 @@ export function createGuestOidcRouter(opts: GuestOidcOptions): express.Router {
     return guestId;
   };
 
-  const signJwt = (claims: Record<string, unknown>) => {
-    const header = b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid }));
-    const payload = b64url(JSON.stringify(claims));
-    const signature = sign('sha256', Buffer.from(`${header}.${payload}`), privateKey);
-    return `${header}.${payload}.${b64url(signature)}`;
-  };
-
   const redirectAllowed = (redirectUri: string) => {
     try {
       const url = new URL(redirectUri);
@@ -128,6 +105,8 @@ export function createGuestOidcRouter(opts: GuestOidcOptions): express.Router {
     legacyHeaders: false,
     skip: (req) => readGuestCookie(req) !== null,
   });
+  // Every sign-in touches Canton, returning guests included.
+  const signInLimiter = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false });
   const tokenLimiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false });
 
   router.get('/.well-known/openid-configuration', (_req, res) => {
@@ -146,10 +125,10 @@ export function createGuestOidcRouter(opts: GuestOidcOptions): express.Router {
   });
 
   router.get('/jwks', (_req, res) => {
-    res.json({ keys: [{ kty: publicJwk.kty, n: publicJwk.n, e: publicJwk.e, kid, alg: 'RS256', use: 'sig' }] });
+    res.json(publicJwks);
   });
 
-  router.get('/authorize', newGuestLimiter, async (req, res) => {
+  router.get('/authorize', signInLimiter, newGuestLimiter, async (req, res) => {
     const q = req.query as Record<string, string | undefined>;
     const redirectUri = q.redirect_uri ?? '';
     if (!redirectAllowed(redirectUri)) {

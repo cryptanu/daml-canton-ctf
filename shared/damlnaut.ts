@@ -10,7 +10,6 @@ export const DAML_JSON_API_URL_DEFAULT = 'http://localhost:7575';
 export const DAMLNAUT_PACKAGE_NAME = 'daml-canton-ctf';
 export const DAMLNAUT_ISSUER_HINT = 'damlnaut-issuer';
 export const DAMLNAUT_PLAYER_HINT_PREFIX = 'damlnaut-player';
-export const DAMLNAUT_USER_ID = 'damlnaut-app';
 export const DAMLNAUT_NETWORK_ID = 'canton-localnet';
 export const DAMLNAUT_PROVIDER_NAME = 'Canton Localnet (Daml SDK)';
 
@@ -26,6 +25,7 @@ export const ENT_FLAG_PROOF = 'FlagProof';
 export const ENT_FLAG = 'Flag';
 
 export const CHOICE_SUBMIT_LEVEL0 = 'SubmitLevel0';
+export const CHOICE_OPEN = 'Open';
 export const CHOICE_SETTLE = 'Settle';
 export const CHOICE_ISSUE_FLAG = 'IssueFlag';
 
@@ -193,52 +193,8 @@ export type FlagRecord = {
   payload: FlagPayload;
 };
 
-// -------- Backend API shapes --------
+// -------- Contracts the UI lists, and the backend API shapes --------
 
-export type WalletConnectRequest = {
-  partyIdHint?: string;
-};
-
-export type WalletConnectResponse = {
-  party: string;
-  jsonApiUrl: string;
-  packageName: string;
-  userId: string;
-  networkId: string;
-  providerName: string;
-  issuer: string;
-};
-
-export type WalletResumeRequest = { party: string };
-
-export type VerifyLevel0Request = {
-  party: string;
-};
-
-export type VerifyLevel0Response = {
-  proof: FlagProofRecord | null;
-  flag: FlagRecord | null;
-  verified: boolean;
-  message: string;
-};
-
-// -------- Level 1 API shapes --------
-
-export type BootstrapLevel1Request = { party: string };
-export type BootstrapLevel1Response = {
-  markets: MarketRecord[];
-  position: PositionRecord | null;
-};
-
-export type VerifyLevel1Request = { party: string };
-export type VerifyLevel1Response = {
-  proof: FlagProofRecord | null;
-  flag: FlagRecord | null;
-  verified: boolean;
-  message: string;
-};
-
-// -------- Levels 2-4: generic shapes --------
 
 /** Any active contract the UI lists for a level (orders, holdings, vault, gateway). */
 export type LedgerRecord<T = Record<string, unknown>> = {
@@ -276,9 +232,16 @@ export type GatewayPayload = {
   instanceId: string;
 };
 
-/** Levels 2-4 share one request and response shape for bootstrap and verify. */
-export type LevelRequest = { party: string };
+/**
+ * Every level has the same two calls. Both act for the signed-in guest named by
+ * the request's bearer token, so they take no arguments.
+ */
 export type BootstrapLevelResponse = {
   contracts: LedgerRecord[];
 };
-export type VerifyLevelResponse = VerifyLevel1Response;
+export type VerifyLevelResponse = {
+  proof: FlagProofRecord | null;
+  flag: FlagRecord | null;
+  verified: boolean;
+  message: string;
+};

@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import cors from 'cors';
 import express from 'express';
 import rateLimit from 'express-rate-limit';
@@ -7,48 +8,55 @@ import {
   ENT_FLAG_PROOF,
   MOD_FLAG_ISSUER,
   templateId,
-  type BootstrapLevel1Request,
-  type BootstrapLevel1Response,
   type BootstrapLevelResponse,
-  type LevelRequest,
-  type VerifyLevelResponse,
   type FlagPayload,
   type FlagProofPayload,
-  type MarketPayload,
-  type MarketRecord,
-  type PositionPayload,
-  type PositionRecord,
-  type VerifyLevel0Request,
-  type VerifyLevel0Response,
-  type VerifyLevel1Request,
-  type VerifyLevel1Response,
+  type VerifyLevelResponse,
 } from '../shared/damlnaut.js';
-import { createGuestOidcRouter } from './guestOidc.js';
-import { GENERIC_LEVELS, LedgerContext, matchesTemplateId, type VerifyOutcome } from './ledgerContext.js';
+import { createGuestOidcRouter, GUEST_ID_RE } from './guestOidc.js';
+import { AUDIENCE, verifyJwt } from './keys.js';
+import { LEVELS, LedgerContext, matchesTemplateId, type VerifyOutcome } from './ledgerContext.js';
 
 export const jsonApiUrl = process.env.DAML_JSON_API_URL ?? DAML_JSON_API_URL_DEFAULT;
 export const ledger = new LedgerContext(jsonApiUrl);
 
-// Post-live-wallet backend surface:
+// Backend surface:
 //
-//   GET  /api/health                 — issuer party + FlagIssuer CIDs
-//   POST /api/levels/0/verify        — mint level-0 flag from an existing FlagProof
-//   POST /api/levels/1/bootstrap     — seed level-1 markets for a player
-//   POST /api/levels/1/verify        — mint level-1 flag from an existing FlagProof
-//   POST /api/levels/{2,3,4}/bootstrap — seed curator-signed fixtures, list them
-//   POST /api/levels/{2,3,4}/verify    — mint the level's flag from a FlagProof
+//   GET  /api/health                  is the ledger awake, and who is the curator
+//   POST /api/levels/{0-4}/bootstrap  seed the curator's contracts for the caller, list them
+//   POST /api/levels/{0-4}/verify     turn the caller's proof into a flag
+//   /oidc/*                           guest sign-in for the Wallet Gateway (guestOidc.ts)
+//   /api/admin/*                      operator only (ADMIN_TOKEN)
 //
-// All player-side reads and writes go through the wallet's own participant
-// via @canton-network/dapp-sdk. The backend owns the issuer identity only.
+// The level routes act for the signed-in guest named by the bearer token, never
+// for a party named in the request. Players sign their own moves in the wallet.
+
+const list = (value: string | undefined) =>
+  (value ?? '')
+    .split(',')
+    .map((item) => item.trim().replace(/\/$/, ''))
+    .filter(Boolean);
+
+type Guest = { userId: string; party: string };
 
 export function createApp(): express.Express {
   const app = express();
-  // Behind Caddy / Vercel the client IP arrives via X-Forwarded-For; without
-  // this every player shares one rate-limit bucket.
+  app.disable('x-powered-by');
+  // Behind a proxy the client IP arrives via X-Forwarded-For; without this
+  // every player shares one rate-limit bucket.
   app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS ?? 1));
 
-  app.use(cors({ origin: true, credentials: true }));
-  app.use(express.json());
+  // Browsers may call this API only from the game's pages, plus the gateway's
+  // pages for sign-in. Unset allows any page, which is for local development.
+  const gatewayOrigins = list(process.env.GUEST_OIDC_REDIRECT_ORIGINS);
+  const gameOrigins = list(process.env.ALLOWED_ORIGINS);
+  if (gameOrigins.length === 0) console.warn('[damlnaut] ALLOWED_ORIGINS is not set: pages on any site may call this API');
+  app.use(cors({ origin: gameOrigins.length > 0 ? [...gameOrigins, ...gatewayOrigins] : '*' }));
+  app.use((_req, res, next) => {
+    res.set('X-Content-Type-Options', 'nosniff');
+    next();
+  });
+  app.use(express.json({ limit: '20kb' }));
   app.use((req, res, next) => {
     const started = Date.now();
     res.on('finish', () => {
@@ -65,23 +73,49 @@ export function createApp(): express.Express {
     next();
   });
 
-  const verifyLimiter = rateLimit({
+  const slowDown = { error: 'Too many requests. Wait a minute and try again.' };
+  // Two limits: a loose one per address, checked before anything else, and a
+  // tight one per signed-in guest, so a classroom behind one address can play.
+  const addressLimiter = rateLimit({
     windowMs: 60_000,
-    limit: Number(process.env.RATE_LIMIT_PER_MIN ?? 30),
+    limit: Number(process.env.RATE_LIMIT_PER_MIN_PER_ADDRESS ?? 300),
     standardHeaders: true,
     legacyHeaders: false,
+    message: slowDown,
   });
-  app.use('/api/levels', verifyLimiter, async (_req, res, next) => {
+  const guestLimiter = rateLimit({
+    windowMs: 60_000,
+    limit: Number(process.env.RATE_LIMIT_PER_MIN ?? 30),
+    keyGenerator: (_req, res) => (res.locals.guest as Guest).userId,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: slowDown,
+  });
+
+  /** Who is calling: the guest their access token names. */
+  const requireGuest: express.RequestHandler = async (req, res, next) => {
     try {
+      const token = /^Bearer (.+)$/.exec(req.header('authorization') ?? '')?.[1];
+      const userId = token ? verifyJwt(token, AUDIENCE)?.sub : undefined;
+      if (!userId || !GUEST_ID_RE.test(userId)) {
+        res.status(401).json({ error: 'Your sign-in has expired. Sign in again.' });
+        return;
+      }
       await ledger.waitUntilAwake();
+      const party = await ledger.partyOfGuest(userId);
+      if (!party) {
+        res.status(401).json({ error: 'This guest account no longer exists. Sign in again.' });
+        return;
+      }
+      res.locals.guest = { userId, party } satisfies Guest;
       next();
     } catch (error) {
       respondWithError(res, error);
     }
-  });
+  };
+  app.use('/api/levels', addressLimiter, requireGuest, guestLimiter);
 
-  // Guest sign-in for the Wallet Gateway (see guestOidc.ts). Off unless an
-  // issuer URL is configured.
+  // Guest sign-in for the Wallet Gateway. Off unless an issuer URL is configured.
   const oidcIssuer = process.env.GUEST_OIDC_ISSUER?.trim();
   if (oidcIssuer) {
     app.use(
@@ -89,12 +123,8 @@ export function createApp(): express.Express {
       createGuestOidcRouter({
         issuer: oidcIssuer,
         clientId: process.env.GUEST_OIDC_CLIENT_ID ?? 'damlnaut-web',
-        audience: process.env.GUEST_OIDC_AUDIENCE ?? 'damlnaut',
-        redirectOrigins: (process.env.GUEST_OIDC_REDIRECT_ORIGINS ?? '')
-          .split(',')
-          .map((origin) => origin.trim().replace(/\/$/, ''))
-          .filter(Boolean),
-        privateKeyB64: process.env.GUEST_OIDC_PRIVATE_KEY,
+        audience: AUDIENCE,
+        redirectOrigins: gatewayOrigins,
         ensureLedgerUser: async (userId) => {
           await ledger.waitUntilAwake();
           await ledger.provisionGuest(userId);
@@ -103,18 +133,33 @@ export function createApp(): express.Express {
     );
   }
 
+  const digest = (value: string) => createHash('sha256').update(value).digest();
   const requireAdmin: express.RequestHandler = (req, res, next) => {
     const token = process.env.ADMIN_TOKEN;
     if (!token) {
       res.status(503).json({ error: 'ADMIN_TOKEN not configured; admin endpoints disabled' });
       return;
     }
-    if (req.header('authorization') !== `Bearer ${token}`) {
+    if (!timingSafeEqual(digest(req.header('authorization') ?? ''), digest(`Bearer ${token}`))) {
       res.status(401).json({ error: 'unauthorized' });
       return;
     }
     next();
   };
+
+  // Everything an operator needs to debug a deployment. Not for the public:
+  // it names internal addresses and contract ids.
+  app.get('/api/admin/status', requireAdmin, async (_req, res) => {
+    const state = ledger.getState();
+    res.json({
+      jsonApiUrl,
+      canton: await ledger.probeCanton(),
+      issuerReady: state.ready,
+      issuer: state.issuer || null,
+      flagIssuers: state.flagIssuers,
+      bootError: state.bootError,
+    });
+  });
 
   app.get('/api/admin/packages', requireAdmin, async (_req, res) => {
     try {
@@ -139,99 +184,21 @@ export function createApp(): express.Express {
 
   app.get('/api/health', async (_req, res) => {
     const state = ledger.getState();
-    const [canton, awake] = await Promise.all([ledger.probeCanton(), ledger.isAwake()]);
+    const awake = await ledger.isAwake();
     res.json({
       ok: true,
       // The page waits for this before it offers sign-in.
       awake: awake && state.ready,
-      canton,
-      service: 'damlnaut-dapp-backend',
-      jsonApiUrl,
       issuerReady: state.ready,
       issuer: state.issuer || null,
-      flagIssuers: state.flagIssuers,
-      bootError: state.bootError,
     });
   });
 
-  app.post('/api/levels/0/verify', async (req, res) => {
-    try {
-      const body = (req.body ?? {}) as VerifyLevel0Request;
-      if (!body.party) {
-        res.status(400).json({ error: 'party is required' });
-        return;
-      }
-      const outcome = await ledger.verifyLevel0(body.party);
-      res.json(verifyResponse<VerifyLevel0Response>(outcome));
-    } catch (error) {
-      respondWithError(res, error);
-    }
-  });
-
-  app.post('/api/levels/1/bootstrap', async (req, res) => {
-    try {
-      const body = (req.body ?? {}) as BootstrapLevel1Request;
-      if (!body.party) {
-        res.status(400).json({ error: 'party is required' });
-        return;
-      }
-      const markets = await ledger.bootstrapLevel1(body.party);
-      const positionTid = templateId('Damlnaut.Level1', 'Position');
-
-      // Read as the issuer (an observer of every Position): in a multi-participant
-      // setup the player's party is hosted elsewhere and this participant cannot
-      // read as it.
-      const playerEvents = await ledger.client.activeContractsFor(ledger.getState().issuer);
-      const positionEvent = playerEvents.find(
-        (event) =>
-          matchesTemplateId(event.templateId, positionTid) &&
-          (event.createArgument.player as string) === body.party,
-      );
-
-      const response: BootstrapLevel1Response = {
-        markets: markets.map((event) => ({
-          contractId: event.contractId,
-          templateId: event.templateId,
-          payload: event.createArgument as unknown as MarketPayload,
-        })) as MarketRecord[],
-        position: positionEvent
-          ? ({
-              contractId: positionEvent.contractId,
-              templateId: positionEvent.templateId,
-              payload: positionEvent.createArgument as unknown as PositionPayload,
-            } as PositionRecord)
-          : null,
-      };
-      res.json(response);
-    } catch (error) {
-      respondWithError(res, error);
-    }
-  });
-
-  app.post('/api/levels/1/verify', async (req, res) => {
-    try {
-      const body = (req.body ?? {}) as VerifyLevel1Request;
-      if (!body.party) {
-        res.status(400).json({ error: 'party is required' });
-        return;
-      }
-      const outcome = await ledger.verifyLevel1(body.party);
-      res.json(verifyResponse<VerifyLevel1Response>(outcome));
-    } catch (error) {
-      respondWithError(res, error);
-    }
-  });
-
-  // Levels 2-4 share one bootstrap and one verify handler.
-  for (const level of GENERIC_LEVELS) {
-    app.post(`/api/levels/${level}/bootstrap`, async (req, res) => {
+  for (const level of LEVELS) {
+    app.post(`/api/levels/${level}/bootstrap`, async (_req, res) => {
       try {
-        const body = (req.body ?? {}) as LevelRequest;
-        if (!body.party) {
-          res.status(400).json({ error: 'party is required' });
-          return;
-        }
-        const events = await ledger.bootstrapLevel(level, body.party);
+        const { party } = res.locals.guest as Guest;
+        const events = await ledger.bootstrapLevel(level, party);
         const response: BootstrapLevelResponse = {
           contracts: events.map((event) => ({
             contractId: event.contractId,
@@ -245,15 +212,10 @@ export function createApp(): express.Express {
       }
     });
 
-    app.post(`/api/levels/${level}/verify`, async (req, res) => {
+    app.post(`/api/levels/${level}/verify`, async (_req, res) => {
       try {
-        const body = (req.body ?? {}) as LevelRequest;
-        if (!body.party) {
-          res.status(400).json({ error: 'party is required' });
-          return;
-        }
-        const outcome = await ledger.verifyLevel(level, body.party);
-        res.json(verifyResponse<VerifyLevelResponse>(outcome));
+        const { party } = res.locals.guest as Guest;
+        res.json(verifyResponse(await ledger.verifyLevel(level, party)));
       } catch (error) {
         respondWithError(res, error);
       }
@@ -267,28 +229,25 @@ export function createApp(): express.Express {
 // Helpers
 // -----------------------------------------------------------------------------
 
+/**
+ * Log the full error; tell the client only what it can act on. Canton's
+ * messages name parties, contracts and internal addresses.
+ */
 function respondWithError(res: express.Response, error: unknown) {
   const message = error instanceof Error ? error.message : 'UNKNOWN_ERROR';
-  const statusFromError = /: 4\d\d/.test(message) ? 400 : 500;
-  res.status(statusFromError).json({ error: message });
+  console.error('[damlnaut]', message);
+  if (!message.startsWith('JSON Ledger API')) {
+    res.status(500).json({ error: message });
+    return;
+  }
+  const code = /"code":"([A-Z_]+)"/.exec(message)?.[1];
+  const rejected = /-> 4\d\d/.test(message);
+  res.status(rejected ? 400 : 502).json({
+    error: `The ledger ${rejected ? 'refused' : 'could not complete'} this request${code ? ` (${code})` : ''}.`,
+  });
 }
 
-/**
- * Shape a VerifyOutcome into the on-the-wire response every level's
- * /api/levels/N/verify endpoint returns.
- */
-function verifyResponse<
-  T extends {
-    verified: boolean;
-    message: string;
-    proof: { contractId: string; templateId: string; payload: FlagProofPayload } | null;
-    flag: { contractId: string; templateId: string; payload: FlagPayload } | null;
-  },
->(outcome: {
-  proof: VerifyOutcome['proof'];
-  flag: VerifyOutcome['flag'];
-  message: string;
-}): T {
+function verifyResponse(outcome: VerifyOutcome): VerifyLevelResponse {
   const proofTid = templateId(MOD_FLAG_ISSUER, ENT_FLAG_PROOF);
   const flagTid = templateId(MOD_FLAG_ISSUER, ENT_FLAG);
   return {
@@ -310,5 +269,5 @@ function verifyResponse<
             payload: outcome.flag.createArgument as unknown as FlagPayload,
           }
         : null,
-  } as T;
+  };
 }

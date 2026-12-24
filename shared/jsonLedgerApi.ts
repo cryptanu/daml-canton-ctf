@@ -5,11 +5,9 @@
 //   POST /v2/state/active-contracts        - active-contract-set query
 //   GET  /v2/state/ledger-end              - current absolute offset
 //
-// Dev-mode Canton sandbox (started with `--json-api-port 7575` and no auth
-// options) accepts these calls unauthenticated and derives authority from
-// the `actAs` list you pass in each command. That is why this client does
-// not send an Authorization header. Production auth is out of scope for
-// the CTF localnet.
+// Canton checks a bearer token on every call when its ledger API has an auth
+// service configured (deploy/railway/canton/entrypoint.sh). Pass `token` as a
+// function to send a fresh one each time.
 
 export type LedgerCommand =
   | {
@@ -104,7 +102,8 @@ export type ConnectedSynchronizersResponse = {
 export type WildcardActiveContractsRequest = {
   eventFormat: {
     filtersByParty: Record<string, unknown>;
-    filtersForAnyParty: {
+    // Asking for any party needs a right only operators have, so name the party.
+    filtersForAnyParty?: {
       cumulative: Array<{
         identifierFilter: {
           WildcardFilter: {
@@ -127,13 +126,13 @@ const globalFetch: FetchImpl | undefined =
 export type JsonApiClientOptions = {
   baseUrl: string;
   fetchImpl?: FetchImpl;
-  token?: string;
+  token?: string | (() => string);
 };
 
 export class JsonApiClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: FetchImpl;
-  private readonly token?: string;
+  private readonly token?: string | (() => string);
 
   constructor(opts: JsonApiClientOptions) {
     if (!globalFetch && !opts.fetchImpl) {
@@ -211,6 +210,15 @@ export class JsonApiClient {
     });
   }
 
+  /** Let an operator user read what any party on this participant can see. */
+  async grantReadAsAnyParty(userId: string): Promise<void> {
+    await this.postJson<unknown>(`/v2/users/${encodeURIComponent(userId)}/rights`, {
+      userId,
+      identityProviderId: '',
+      rights: [{ kind: { CanReadAsAnyParty: { value: {} } } }],
+    });
+  }
+
   async listPackageIds(): Promise<string[]> {
     const raw = await this.getJson<{ packageIds?: string[] }>('/v2/packages');
     return raw.packageIds ?? [];
@@ -234,37 +242,26 @@ export class JsonApiClient {
     return normalizeContracts(raw);
   }
 
-  /** Return current active contracts of a given templateId that a party can see. */
-  async activeContractsFor(party: string, options?: { atOffset?: number }): Promise<CreatedEvent[]> {
+  /**
+   * Active contracts a party can see, optionally only of the given templates.
+   * Canton answers at most 200 contracts per call, so always ask for a set
+   * that stays small: one player's contracts, or one template's.
+   */
+  async activeContractsFor(
+    party: string,
+    options?: { atOffset?: number; templates?: string[] },
+  ): Promise<CreatedEvent[]> {
     const offset = options?.atOffset ?? (await this.ledgerEnd()).offset;
-    const request: WildcardActiveContractsRequest = {
-      eventFormat: {
-        filtersByParty: {
-          [party]: {
-            cumulative: [
-              {
-                identifierFilter: {
-                  WildcardFilter: { value: { includeCreatedEventBlob: false } },
-                },
-              },
-            ],
-          },
-        },
-        filtersForAnyParty: {
-          cumulative: [
-            {
-              identifierFilter: {
-                WildcardFilter: { value: { includeCreatedEventBlob: false } },
-              },
-            },
-          ],
-        },
-        verbose: false,
-      },
+    const cumulative = options?.templates?.length
+      ? options.templates.map((templateId) => ({
+          identifierFilter: { TemplateFilter: { value: { templateId, includeCreatedEventBlob: false } } },
+        }))
+      : [{ identifierFilter: { WildcardFilter: { value: { includeCreatedEventBlob: false } } } }];
+    const entries = await this.activeContracts({
+      eventFormat: { filtersByParty: { [party]: { cumulative } }, verbose: false },
       verbose: false,
       activeAtOffset: offset,
-    };
-    const entries = await this.activeContracts(request);
+    });
     return entries
       .map((e) => e.contractEntry?.JsActiveContract?.createdEvent)
       .filter((e): e is CreatedEvent => !!e);
@@ -289,7 +286,8 @@ export class JsonApiClient {
 
   private headers(): Record<string, string> {
     const h: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (this.token) h.Authorization = `Bearer ${this.token}`;
+    const token = typeof this.token === 'function' ? this.token() : this.token;
+    if (token) h.Authorization = `Bearer ${token}`;
     return h;
   }
 

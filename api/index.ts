@@ -10,7 +10,7 @@ export default function handler(_req: IncomingMessage, res: ServerResponse): voi
   res.end(
     JSON.stringify({
       service: 'damlnaut-dapp-backend',
-      hint: 'try /api/health, /api/wallet/connect, /api/levels/0/verify, /api/levels/1/verify',
+      hint: 'try /api/health',
     }),
   );
 }

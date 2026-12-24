@@ -1,16 +1,7 @@
-// Live Canton wallet client for Damlnaut. Replaces the retired
-// local-session-wallet flow entirely: no localStorage, no backend party
-// allocation. All player identity + signing comes from a CIP-103 wallet
-// discovered via @canton-network/dapp-sdk.
-//
-// Backend responsibilities are now:
-//   - own the damlnaut-issuer party (its own participant)
-//   - seed FlagIssuer contracts (per level)
-//   - seed Level 1 markets on demand for a player
-//   - exercise IssueFlag when /api/levels/N/verify is called
-//
-// Everything else — Level0Instance create, SubmitLevel0, Level1 Position
-// create, Settle — goes browser -> wallet -> wallet's own participant.
+// Wallet client. The player's identity and every signature come from the
+// Canton Wallet Gateway through @canton-network/dapp-sdk: the page never holds
+// a key. The backend seeds the curator's contracts and runs the verifier; the
+// player exercises choices on them here.
 
 import {
   dappSDK as defaultSDK,
@@ -22,19 +13,10 @@ import {
 import {
   ENT_FLAG,
   ENT_FLAG_PROOF,
-  ENT_LEVEL0_INSTANCE,
-  ENT_POSITION,
-  LEVEL1_POSITION_SIZE,
   MOD_FLAG_ISSUER,
-  MOD_LEVEL0,
-  MOD_LEVEL1,
   templateId,
   type FlagPayload,
   type FlagProofRecord,
-  type Level0InstancePayload,
-  type Level0InstanceRecord,
-  type PositionPayload,
-  type PositionRecord,
 } from '../../shared/damlnaut';
 import { matchesTemplateIdBrowser } from './templateMatch';
 
@@ -44,6 +26,8 @@ export type WalletSnapshot = {
   networkId: string;
   namespace: string;
   providerName: string;
+  /** The guest's sign-in token. It also identifies the guest to the game API. */
+  accessToken: string;
 };
 
 export type LiveWalletSession = {
@@ -111,6 +95,7 @@ export async function connectLiveWallet(issuer: string): Promise<LiveWalletSessi
     networkId: primary.networkId,
     namespace: primary.namespace,
     providerName: status.provider.id,
+    accessToken: status.network?.accessToken ?? '',
   };
   return {
     snapshot,
@@ -145,6 +130,7 @@ export async function tryResumeLiveWallet(issuer: string): Promise<LiveWalletSes
       networkId: primary.networkId,
       namespace: primary.namespace,
       providerName: status.provider.id,
+      accessToken: status.network?.accessToken ?? '',
     };
     return { snapshot, ledger: new DamlnautLiveLedger(snapshot, issuer) };
   } catch {
@@ -203,15 +189,6 @@ export class DamlnautLiveLedger {
             ],
           },
         },
-        filtersForAnyParty: {
-          cumulative: [
-            {
-              identifierFilter: {
-                WildcardFilter: { value: { includeCreatedEventBlob: false } },
-              },
-            },
-          ],
-        },
         verbose: false,
       },
       verbose: false,
@@ -228,28 +205,6 @@ export class DamlnautLiveLedger {
       .filter((e): e is CreatedEvent => !!e);
   }
 
-  async findLevel0Instance(): Promise<Level0InstanceRecord | null> {
-    const events = await this.activeContractsForSelf();
-    const tid = templateId(MOD_LEVEL0, ENT_LEVEL0_INSTANCE);
-    const found = events.find(
-      (e) =>
-        matchesTemplateIdBrowser(e.templateId, tid) &&
-        (e.createArgument.player as string) === this.party,
-    );
-    return found ? toRecord<Level0InstancePayload>(found) : null;
-  }
-
-  async findLevel1Position(): Promise<PositionRecord | null> {
-    const events = await this.activeContractsForSelf();
-    const tid = templateId(MOD_LEVEL1, ENT_POSITION);
-    const found = events.find(
-      (e) =>
-        matchesTemplateIdBrowser(e.templateId, tid) &&
-        (e.createArgument.player as string) === this.party,
-    );
-    return found ? toRecord<PositionPayload>(found) : null;
-  }
-
   /** Flags this player already holds, by level tag. */
   async findFlags(): Promise<Record<string, string>> {
     const tid = templateId(MOD_FLAG_ISSUER, ENT_FLAG);
@@ -263,64 +218,7 @@ export class DamlnautLiveLedger {
     return flags;
   }
 
-  // ---- Level 0 -------------------------------------------------------------
-
-  async createLevel0Instance(instanceId: string): Promise<Level0InstanceRecord> {
-    const payload: Level0InstancePayload = {
-      player: this.party,
-      issuer: this.issuer,
-      instanceId,
-      instructions: 'Exercise SubmitLevel0 to mint a FlagProof visible to the issuer.',
-    };
-    await dappSDK.prepareExecuteAndWait({
-      commandId: `l0-boot-${instanceId}-${nonce()}`,
-      actAs: [this.party],
-      commands: [
-        {
-          CreateCommand: {
-            templateId: templateId(MOD_LEVEL0, ENT_LEVEL0_INSTANCE),
-            createArguments: payload,
-          },
-        },
-      ],
-    });
-    const created = await this.findLevel0Instance();
-    if (!created) {
-      throw new Error('Level0Instance was created but is not visible on refresh.');
-    }
-    return created;
-  }
-
-  // ---- Level 1 -------------------------------------------------------------
-
-  async createLevel1Position(marketCid: string, instanceId: string): Promise<PositionRecord> {
-    const payload: PositionPayload = {
-      player: this.party,
-      curator: this.issuer,
-      market: marketCid,
-      size: LEVEL1_POSITION_SIZE,
-      instanceId,
-    };
-    await dappSDK.prepareExecuteAndWait({
-      commandId: `l1-open-${instanceId}-${nonce()}`,
-      actAs: [this.party],
-      commands: [
-        {
-          CreateCommand: {
-            templateId: templateId(MOD_LEVEL1, ENT_POSITION),
-            createArguments: payload as unknown as Record<string, unknown>,
-          },
-        },
-      ],
-    });
-    const created = await this.findLevel1Position();
-    if (!created) {
-      throw new Error('Position was created but is not visible on refresh.');
-    }
-    return created;
-  }
-
-  // ---- all levels ----------------------------------------------------------
+  // ---- writes --------------------------------------------------------------
   // The player signs every choice here, in the wallet. A choice that creates
   // a FlagProof is found by comparing the player's proofs before and after.
 
