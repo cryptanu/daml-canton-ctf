@@ -2,10 +2,16 @@
 //
 // Damlnaut has one network and guest sign-in, so there is nothing to choose:
 // pick the network and press Connect for the player. This runs only when the
-// game opened the window. If anything looks different from expected, it does
-// nothing and the normal login form stays usable.
+// game opened the window: the opener must prove its origin with a message,
+// which the wallet SDK sends anyway. For any other site, or if anything looks
+// different from expected, it does nothing and the normal login form stays.
 (() => {
-  if (!window.opener) return;
+  const gameOrigins = window.DAMLNAUT_GAME_ORIGINS ?? [];
+  if (!window.opener || gameOrigins.length === 0) return;
+  let openedByGame = false;
+  window.addEventListener('message', (event) => {
+    if (event.source === window.opener && gameOrigins.includes(event.origin)) openedByGame = true;
+  });
   // Do not loop if sign-in fails and the gateway returns to this page.
   const KEY = 'damlnaut-auto-login';
   if (Date.now() - Number(sessionStorage.getItem(KEY) ?? 0) < 20_000) return;
@@ -20,7 +26,7 @@
   const timer = setInterval(() => {
     if (Date.now() - started > 15_000) return clearInterval(timer);
     const select = find(document, 'select')[0];
-    if (!select) return;
+    if (!select || !openedByGame) return;
     const networks = [...select.options].filter((o) => !o.disabled && o.index > 0);
     if (networks.length === 0) return;
     clearInterval(timer);

@@ -1,6 +1,6 @@
 // Render config.template.json from env, then exec the Wallet Gateway.
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 
 const need = ['GATEWAY_CLIENT_SECRET', 'LEDGER_API_URL', 'GUEST_OIDC_ISSUER'];
@@ -18,7 +18,12 @@ const env = {
 env.GUEST_OIDC_ISSUER = env.GUEST_OIDC_ISSUER.replace(/\/$/, '');
 const out = readFileSync('config.template.json', 'utf8').replace(/\$\{(\w+)\}/g, (_, k) => env[k] ?? '');
 const config = JSON.parse(out);
-writeFileSync('config.json', out);
+// Comma-separated origins of the game's pages. '*' lets any website talk to
+// the wallet, so it is only for local development.
+const origins = env.GATEWAY_ALLOWED_ORIGINS.split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean);
+const gameOrigins = origins.includes('*') ? [] : origins;
+config.server.allowedOrigins = gameOrigins.length > 0 ? gameOrigins : '*';
+writeFileSync('config.json', JSON.stringify(config, null, 2));
 
 // The gateway reads `bootstrap` (identity providers, networks) only when its
 // store is empty, so a changed bootstrap would be ignored on a persistent
@@ -44,7 +49,13 @@ try {
   const web = 'node_modules/@canton-network/wallet-gateway-remote/dist/web/frontend';
   const page = `${web}/login/index.html`;
   const html = readFileSync(page, 'utf8');
-  copyFileSync('auto-login.js', `${web}/assets/damlnaut-auto-login.js`);
+  // Sign-in without a click is only safe for pages we trust: any other site
+  // could otherwise sign a visitor in to their guest account unasked.
+  if (gameOrigins.length === 0) console.warn('GATEWAY_ALLOWED_ORIGINS is "*": one-click sign-in is off and any website can use this wallet');
+  writeFileSync(
+    `${web}/assets/damlnaut-auto-login.js`,
+    `window.DAMLNAUT_GAME_ORIGINS = ${JSON.stringify(gameOrigins)};\n${readFileSync('auto-login.js', 'utf8')}`,
+  );
   if (!html.includes('damlnaut-auto-login')) {
     writeFileSync(page, html.replace('</body>', '<script src="../assets/damlnaut-auto-login.js"></script></body>'));
   }

@@ -111,7 +111,9 @@ VITE_DAMLNAUT_API_BASE=https://<backend-domain>
 VITE_DAMLNAUT_WALLET_URL=https://<gateway-domain>/api/v0/dapp
 ```
 With the wallet URL set, players skip the wallet picker. `auto-login.js`, added to the
-gateway's login page at start, also skips its network choice. If a new gateway version
+gateway's login page at start, also skips its network choice, but only for pages listed in
+`GATEWAY_ALLOWED_ORIGINS`. Set that to the frontend's origin; with `*`, any website can
+use the wallet and one-click sign-in is off. If a new gateway version
 changes that page, players see the normal form and press Connect themselves.
 
 Check it: open a case, make a move, approve in the wallet window.
