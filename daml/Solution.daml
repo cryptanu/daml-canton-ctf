@@ -16,7 +16,7 @@ solveLevel0 = script do
       expectedProof = "level-0-submitted"
       flagValue = "flag{daml_local_mvp_ready}"
 
-  instanceCid <- submit player do
+  instanceCid <- submit issuer do
     createCmd Level0Instance with
       player = player
       issuer = issuer
@@ -35,3 +35,25 @@ solveLevel0 = script do
   assertMsg "FLAG_VALUE_MISMATCH" (flag.value == "flag{daml_local_mvp_ready}")
 
   pure flagCid
+
+-- A player must not be able to write a proof without going through a level.
+proofCannotBeForged : Script ()
+proofCannotBeForged = script do
+  issuer <- allocateParty "forge-issuer"
+  player <- allocateParty "forge-player"
+
+  submitMustFail player do
+    createCmd FlagProof with
+      solver = player
+      issuer = issuer
+      level = "level-0"
+      instanceId = "forged"
+      proof = "level-0-submitted"
+
+  -- Nor hand itself an instance to submit.
+  submitMustFail player do
+    createCmd Level0Instance with
+      player = player
+      issuer = issuer
+      instanceId = "forged"
+      instructions = ""

@@ -21,10 +21,7 @@ assertMarketSolves curator player issuerCid alphaCid symbol price = do
       price   = price
 
   positionCid <- submit player do
-    createCmd Position with
-      player     = player
-      curator    = curator
-      market     = alphaCid
+    exerciseCmd alphaCid Open with
       size       = 1.0
       instanceId = "level-1-" <> symbol <> "-rebound"
 
@@ -81,10 +78,7 @@ solveLevel1 = script do
 
   -- Player opens a Position against Alpha.
   positionCid <- submit player do
-    createCmd Position with
-      player     = player
-      curator    = curator
-      market     = alphaCid
+    exerciseCmd alphaCid Open with
       size       = 1.0
       instanceId = "level-1-solution"
 
@@ -123,10 +117,7 @@ alphaDoesNotSolveLevel1 = script do
       price   = 1.0
 
   positionCid <- submit player do
-    createCmd Position with
-      player     = player
-      curator    = curator
-      market     = alphaCid
+    exerciseCmd alphaCid Open with
       size       = 1.0
       instanceId = "level-1-alpha-control"
 
@@ -162,3 +153,25 @@ allReboundMarketsSolveLevel1 = script do
   _ <- assertMarketSolves curator player issuerCid alphaCid "GAMMA" 12.5
 
   pure ()
+
+-- The player cannot open a Position without the curator, so cannot produce a
+-- Level 1 proof outside the market's own choices.
+positionNeedsTheCurator : Script ()
+positionNeedsTheCurator = script do
+  curator <- allocateParty "level1-forge-curator"
+  player  <- allocateParty "level1-forge-player"
+
+  alphaCid <- submit curator do
+    createCmd Market with
+      curator = curator
+      player  = player
+      symbol  = "ALPHA"
+      price   = 1.0
+
+  submitMustFail player do
+    createCmd Position with
+      player     = player
+      curator    = curator
+      market     = alphaCid
+      size       = 1.0
+      instanceId = "forged"

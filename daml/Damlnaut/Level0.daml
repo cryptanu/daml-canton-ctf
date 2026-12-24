@@ -2,7 +2,9 @@ module Damlnaut.Level0 where
 
 import Damlnaut.FlagIssuer
 
--- Level 0 proves the player can create a local instance and submit it.
+-- Level 0 is the walkthrough: the curator hands the player an instance, and
+-- the player submits it. The curator signs the instance so that the proof it
+-- creates carries the curator's signature (see FlagProof).
 template Level0Instance
   with
     player : Party
@@ -10,8 +12,8 @@ template Level0Instance
     instanceId : Text
     instructions : Text
   where
-    signatory player
-    observer issuer
+    signatory issuer
+    observer player
 
     choice SubmitLevel0 : ContractId FlagProof
       controller player

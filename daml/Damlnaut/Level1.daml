@@ -28,6 +28,21 @@ template Market
     signatory curator
     observer player
 
+    -- Opening goes through the market so that the curator signs the Position
+    -- too; the proof that Settle creates needs the curator's signature.
+    nonconsuming choice Open : ContractId Position
+      with
+        size       : Decimal
+        instanceId : Text
+      controller player
+      do
+        create Position with
+          player     = player
+          curator    = curator
+          market     = self
+          size       = size
+          instanceId = instanceId
+
 template Position
   with
     player     : Party
@@ -36,8 +51,7 @@ template Position
     size       : Decimal
     instanceId : Text
   where
-    signatory player
-    observer curator
+    signatory curator, player
 
     -- Vulnerable: no `assertMsg "WRONG_MARKET" (marketCid == market)`.
     -- Any Market the player can see can be rebound onto this Position.

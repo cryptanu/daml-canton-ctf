@@ -1,7 +1,11 @@
 module Damlnaut.FlagIssuer where
 
--- Shared proof shape for all levels. Each level creates a FlagProof when its
--- win condition has been satisfied. A hosted backend can act as issuer later.
+-- Shared proof shape for all levels. Each level creates a FlagProof when one
+-- of its choices runs.
+--
+-- The issuer signs the proof as well as the solver. A player can therefore
+-- not write a proof directly: it can only come out of a choice on a contract
+-- the issuer signed, which is where every level keeps its win condition.
 template FlagProof
   with
     solver : Party
@@ -10,8 +14,7 @@ template FlagProof
     instanceId : Text
     proof : Text
   where
-    signatory solver
-    observer issuer
+    signatory issuer, solver
 
 -- Final flag visible to the solver after the issuer validates a proof.
 template Flag
