@@ -50,6 +50,7 @@ import {
   type LiveWalletSession,
 } from './canton/liveWallet';
 import { matchesTemplateIdBrowser } from './canton/templateMatch';
+import { useLedgerWake } from './canton/ledgerWake';
 import './styles.css';
 
 type View = 'levels' | 'architecture' | 'about';
@@ -342,35 +343,27 @@ function App() {
   );
   const updateGeneric = (id: GenericLevelId) => (update: (s: GenericUiState) => GenericUiState) =>
     setGenericStates((current) => ({ ...current, [id]: update(current[id]) }));
-  const [issuerParty, setIssuerParty] = useState<string | null>(null);
+  const health = useLedgerWake(getApiBase());
+  const issuerParty = health?.issuer ?? null;
   const bootstrapRef = useRef<string | null>(null);
   const bootstrap1Ref = useRef<string | null>(null);
   const resumeAttempted = useRef(false);
 
   const openLevel = LEVELS.find((level) => level.id === openLevelId) ?? null;
 
-  // On first mount: init the wallet-SDK, fetch the backend's issuer party
-  // (needed to construct Level 0/1 payloads), and attempt a silent resume
+  // Once the ledger is awake and the issuer party is known (needed to
+  // construct Level 0/1 payloads): init the wallet-SDK and attempt a resume
   // of any persisted wallet session the SDK still holds.
   useEffect(() => {
-    if (resumeAttempted.current) return;
+    if (!issuerParty || resumeAttempted.current) return;
     resumeAttempted.current = true;
+    const issuer = issuerParty;
     (async () => {
       try {
         await initLiveWallet();
       } catch (error) {
         console.warn('[damlnaut] wallet-sdk init failed', error);
       }
-      let issuer: string | null = null;
-      try {
-        const health = await fetch(`${getApiBase()}/api/health`).then((r) => r.json());
-        issuer = typeof health?.issuer === 'string' ? health.issuer : null;
-        setIssuerParty(issuer);
-      } catch (error) {
-        console.warn('[damlnaut] health fetch failed', error);
-        return;
-      }
-      if (!issuer) return;
       setWalletState({
         phase: 'connecting',
         session: null,
@@ -387,7 +380,7 @@ function App() {
         setWalletState(INITIAL_WALLET_STATE);
       }
     })();
-  }, []);
+  }, [issuerParty]);
 
   useEffect(() => {
     if (openLevelId !== 'level-0' || !walletState.session) {
@@ -437,17 +430,10 @@ function App() {
       message: 'opening canton wallet picker...',
     });
     try {
-      // Grab issuer lazily if the mount-time fetch hasn't finished yet.
-      let issuer = issuerParty;
-      if (!issuer) {
-        const health = await fetch(`${getApiBase()}/api/health`).then((r) => r.json());
-        issuer = typeof health?.issuer === 'string' ? health.issuer : null;
-        setIssuerParty(issuer);
+      if (!issuerParty) {
+        throw new Error('The ledger is still waking up. Try again in a moment.');
       }
-      if (!issuer) {
-        throw new Error('Damlnaut backend has no issuer party yet. Is Canton reachable?');
-      }
-      const session = await connectLiveWallet(issuer);
+      const session = await connectLiveWallet(issuerParty);
       setWalletState({
         phase: 'connected',
         session,
@@ -624,6 +610,7 @@ function App() {
         view={view}
         theme={theme}
         walletState={walletState}
+        ledgerAwake={health !== null}
         onNavigate={navigate}
         onToggleTheme={setTheme}
         onConnect={connect}
@@ -680,10 +667,12 @@ function useTheme(): [Theme, (theme: Theme) => void] {
  */
 function WalletChip({
   walletState,
+  ledgerAwake,
   onConnect,
   onDisconnect,
 }: {
   walletState: WalletUiState;
+  ledgerAwake: boolean;
   onConnect: () => Promise<void>;
   onDisconnect: () => Promise<void>;
 }) {
@@ -696,11 +685,11 @@ function WalletChip({
       <button
         className={`wallet-chip ${phase}`}
         onClick={() => void onConnect()}
-        disabled={phase === 'connecting'}
-        title={phase === 'error' ? walletState.message : undefined}
+        disabled={phase === 'connecting' || !ledgerAwake}
+        title={!ledgerAwake ? 'The ledger sleeps when nobody plays. It takes under a minute to start.' : phase === 'error' ? walletState.message : undefined}
       >
         <span className={`wallet-dot ${phase}`} />
-        {phase === 'connecting' ? 'connecting…' : phase === 'error' ? 'wallet · error' : 'connect canton wallet'}
+        {!ledgerAwake ? 'waking ledger…' : phase === 'connecting' ? 'connecting…' : phase === 'error' ? 'wallet · error' : 'connect canton wallet'}
       </button>
     );
   }
@@ -729,6 +718,7 @@ function Masthead({
   view,
   theme,
   walletState,
+  ledgerAwake,
   onNavigate,
   onToggleTheme,
   onConnect,
@@ -737,6 +727,7 @@ function Masthead({
   view: View;
   theme: Theme;
   walletState: WalletUiState;
+  ledgerAwake: boolean;
   onNavigate: (view: View) => void;
   onToggleTheme: (theme: Theme) => void;
   onConnect: () => Promise<void>;
@@ -765,7 +756,7 @@ function Masthead({
         <button className="theme-toggle" onClick={() => onToggleTheme(nextTheme)}>
           [{nextTheme}]
         </button>
-        <WalletChip walletState={walletState} onConnect={onConnect} onDisconnect={onDisconnect} />
+        <WalletChip walletState={walletState} ledgerAwake={ledgerAwake} onConnect={onConnect} onDisconnect={onDisconnect} />
       </nav>
     </header>
   );

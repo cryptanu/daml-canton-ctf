@@ -60,6 +60,8 @@ export class LedgerContext {
   private state: BootstrapState;
   private bootPromise: Promise<BootstrapState> | null = null;
   private synchronizerIdPromise: Promise<string> | null = null;
+  private awakePromise: Promise<void> | null = null;
+  private lastAwakeAt = 0;
 
   constructor(jsonApiUrl: string = DAML_JSON_API_URL_DEFAULT) {
     this.jsonApiUrl = jsonApiUrl;
@@ -97,6 +99,38 @@ export class LedgerContext {
     if (this.state.ready) return this.state;
     if (!this.bootPromise) this.bootPromise = this.boot();
     return this.bootPromise;
+  }
+
+  /** True once Canton answers and its synchronizer is connected. Never waits long. */
+  async isAwake(): Promise<boolean> {
+    const clients = this.playerClient ? [this.client, this.playerClient] : [this.client];
+    try {
+      const probes = clients.map((c) => c.connectedSynchronizers());
+      const results = await withTimeout(Promise.all(probes), 4000);
+      const awake = results.every((r) => (r.connectedSynchronizers ?? []).length > 0);
+      if (awake) this.lastAwakeAt = Date.now();
+      return awake;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Hosted Canton sleeps when nobody plays; the first request wakes it, and it
+   * needs some seconds to start. Wait for it instead of failing the player.
+   */
+  async waitUntilAwake(timeoutMs = 120_000): Promise<void> {
+    if (Date.now() - this.lastAwakeAt < 60_000) return;
+    this.awakePromise ??= (async () => {
+      const deadline = Date.now() + timeoutMs;
+      while (!(await this.isAwake())) {
+        if (Date.now() > deadline) throw new Error('The Canton ledger is still starting. Try again in a minute.');
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+    })().finally(() => {
+      this.awakePromise = null;
+    });
+    return this.awakePromise;
   }
 
   /** Directories scanned for DARs to push at boot / on demand. */
@@ -162,8 +196,8 @@ export class LedgerContext {
 
   async probeCanton(): Promise<{ reachable: boolean; packageCount: number; playerParticipant?: { reachable: boolean; packageCount: number }; error: string | null }> {
     try {
-      const ids = await this.client.listPackageIds();
-      const playerIds = this.playerClient ? await this.playerClient.listPackageIds() : null;
+      const ids = await withTimeout(this.client.listPackageIds(), 4000);
+      const playerIds = this.playerClient ? await withTimeout(this.playerClient.listPackageIds(), 4000) : null;
       return {
         reachable: true,
         packageCount: ids.length,
@@ -676,4 +710,13 @@ function isWrongProofError(error: unknown): boolean {
 
 function isPartyAlreadyExistsError(error: unknown): boolean {
   return error instanceof Error && error.message.includes('Party already exists');
+}
+
+/** A sleeping host can accept a connection and stay silent, so probes need a limit. */
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`no answer from Canton within ${ms} ms`)), ms);
+  });
+  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
 }

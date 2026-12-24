@@ -1,15 +1,31 @@
-# Canton 3.4.10 open-source sandbox with Postgres storage, for Railway.
+# Canton 3.4.10 open-source sandbox plus its Postgres, in one container.
 # Build context: repo root. The release matches daml.yaml sdk-version 3.4.10.
-FROM eclipse-temurin:17-jre
+#
+# Both processes share a container so that their constant chatter stays on
+# localhost: Railway only puts a service to sleep after 5 minutes without
+# outbound traffic, and a separate database would keep both awake forever.
+# With POSTGRES_HOST set, the embedded Postgres is not started (old layout).
+FROM eclipse-temurin:17-jre AS jre
+
+FROM eclipse-temurin:17-jre AS canton-dist
 ARG CANTON_VERSION=3.4.10
-RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates netcat-openbsd \
- && rm -rf /var/lib/apt/lists/* \
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
+ && mkdir -p /canton \
  && curl -fsSL "https://github.com/digital-asset/canton/releases/download/v${CANTON_VERSION}/canton-open-source-${CANTON_VERSION}.tar.gz" \
-    | tar -xz -C /opt \
- && ln -s /opt/canton-open-source-${CANTON_VERSION} /opt/canton
+    | tar -xz -C /canton --strip-components=1
+
+# Same base as deploy/railway/postgres, so an existing data volume opens
+# unchanged (same major version, same glibc collations, same uid).
+FROM postgres:16
+COPY --from=jre /opt/java/openjdk /opt/java/openjdk
+COPY --from=canton-dist /canton /opt/canton
+COPY deploy/railway/postgres/init.sql /docker-entrypoint-initdb.d/01-init.sql
 COPY deploy/railway/canton/storage.conf /config/storage.conf
 COPY deploy/railway/canton/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
-ENV JAVA_OPTS="-Xmx2g" POSTGRES_PORT=5432 POSTGRES_USER=canton
+ENV JAVA_HOME=/opt/java/openjdk PATH="/opt/java/openjdk/bin:${PATH}" \
+    PGDATA=/var/lib/postgresql/data/pgdata \
+    JAVA_OPTS="-Xmx2g" POSTGRES_PORT=5432 POSTGRES_USER=canton
 EXPOSE 7575
 ENTRYPOINT ["/entrypoint.sh"]
+CMD []

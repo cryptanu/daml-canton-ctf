@@ -71,7 +71,14 @@ export function createApp(): express.Express {
     standardHeaders: true,
     legacyHeaders: false,
   });
-  app.use('/api/levels', verifyLimiter);
+  app.use('/api/levels', verifyLimiter, async (_req, res, next) => {
+    try {
+      await ledger.waitUntilAwake();
+      next();
+    } catch (error) {
+      respondWithError(res, error);
+    }
+  });
 
   // Guest sign-in for the Wallet Gateway (see guestOidc.ts). Off unless an
   // issuer URL is configured.
@@ -89,6 +96,7 @@ export function createApp(): express.Express {
           .filter(Boolean),
         privateKeyB64: process.env.GUEST_OIDC_PRIVATE_KEY,
         ensureLedgerUser: async (userId) => {
+          await ledger.waitUntilAwake();
           await ledger.provisionGuest(userId);
         },
       }),
@@ -131,9 +139,11 @@ export function createApp(): express.Express {
 
   app.get('/api/health', async (_req, res) => {
     const state = ledger.getState();
-    const canton = await ledger.probeCanton();
+    const [canton, awake] = await Promise.all([ledger.probeCanton(), ledger.isAwake()]);
     res.json({
       ok: true,
+      // The page waits for this before it offers sign-in.
+      awake: awake && state.ready,
       canton,
       service: 'damlnaut-dapp-backend',
       jsonApiUrl,

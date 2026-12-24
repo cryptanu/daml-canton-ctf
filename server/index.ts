@@ -9,6 +9,7 @@ const app = createApp();
 async function bootWithRetry() {
   for (let attempt = 1; ; attempt++) {
     try {
+      await ledger.waitUntilAwake();
       await ledger.ensureReady();
       console.log('[damlnaut] issuer ready');
       return;
