@@ -3,7 +3,7 @@
 // ledger up, so it does not fall asleep between two moves.
 import { useEffect, useRef, useState } from 'react';
 
-const POLL_MS = 3000;
+const POLL_MS = 1500;
 const KEEP_ALIVE_MS = 3 * 60_000; // hosting sleeps after 5 quiet minutes
 const NAP_MS = 4.5 * 60_000;
 const IDLE_MS = 20 * 60_000; // stop keeping it up for an abandoned tab

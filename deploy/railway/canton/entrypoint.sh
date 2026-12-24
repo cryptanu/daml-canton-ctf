@@ -68,7 +68,7 @@ export JAVA_OPTS
 
 echo "waiting for postgres at ${POSTGRES_HOST}:${POSTGRES_PORT}"
 for _ in $(seq 1 180); do
-  pg_isready -q -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" && break
+  pg_isready -q -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USER" && break
   sleep 1
 done
 
