@@ -152,11 +152,20 @@ export class JsonApiClient {
   }
 
   async listParties(): Promise<Array<{ party: string; isLocal: boolean }>> {
-    const raw = await this.getJson<
-      { partyDetails?: Array<{ party: string; isLocal: boolean }> } | Array<{ party: string; isLocal: boolean }>
-    >('/v2/parties');
-    if (Array.isArray(raw)) return raw;
-    return raw.partyDetails ?? [];
+    type Page = { partyDetails?: Array<{ party: string; isLocal: boolean }>; nextPageToken?: string };
+    const all: Array<{ party: string; isLocal: boolean }> = [];
+    let pageToken = '';
+    // Canton answers a page at a time (10000 parties by default).
+    for (let page = 0; page < 100; page++) {
+      const raw = await this.getJson<Page | Page['partyDetails']>(
+        `/v2/parties${pageToken ? `?pageToken=${encodeURIComponent(pageToken)}` : ''}`,
+      );
+      if (Array.isArray(raw)) return raw;
+      all.push(...(raw?.partyDetails ?? []));
+      pageToken = raw?.nextPageToken ?? '';
+      if (!pageToken) break;
+    }
+    return all;
   }
 
   async submitAndWait(req: SubmitAndWaitRequest): Promise<SubmitAndWaitResponse> {
