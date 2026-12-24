@@ -160,7 +160,7 @@ function Home({ game }: { game: Game }) {
         <h1>Find the bug in the Daml.</h1>
         <p>
           Small contracts with real mistakes, running on a live Canton ledger. Read any
-          of them now. You sign in, as a guest, when you’re ready to attack.
+          of them now.
         </p>
         {solved > 0 && (
           <p className="progress">
