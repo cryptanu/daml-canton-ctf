@@ -170,7 +170,9 @@ The old layout ran `postgres` as its own service. To move without losing the led
 2. Set `GUEST_OIDC_PRIVATE_KEY` and `ALLOWED_ORIGINS` on `backend`, and `LEDGER_JWKS_URL` on `canton`.
 3. Give `canton` its own literal `POSTGRES_PASSWORD` (the current value).
 4. Stop `canton`, then `postgres`. Two Postgres servers must never share the volume.
-5. Move the volume to `canton` at `/var/lib/postgresql/data`.
+5. Move the volume to `canton` at `/var/lib/postgresql/data`. Railway then redeploys
+   both services by itself. The `postgres` one comes back as an empty, unused database:
+   stop it again.
 6. Remove `POSTGRES_HOST` from `canton` and deploy it.
 7. Check section 4 and solve a case, then turn on Serverless.
 8. Delete the `postgres` service once you are happy.
