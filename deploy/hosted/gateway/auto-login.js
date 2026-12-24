@@ -22,11 +22,20 @@
     return out;
   };
 
+  // A returning player may still have a sign-in stored here. The gateway
+  // checks it when this page opens and, if its session is gone, clears what it
+  // stored for the game, including the network picked below. Connecting before
+  // that check ends loses the network, and the login then fails every time.
+  // So wait until the stored sign-in is gone (when it is still good, the
+  // gateway leaves this page by itself).
+  const checkingStoredSignIn = () =>
+    Object.keys(localStorage).some((key) => key.endsWith('.accessToken') && gameOrigins.some((origin) => key.includes(origin)));
+
   const started = Date.now();
   const timer = setInterval(() => {
-    if (Date.now() - started > 15_000) return clearInterval(timer);
+    if (Date.now() - started > 30_000) return clearInterval(timer);
     const select = find(document, 'select')[0];
-    if (!select || !openedByGame) return;
+    if (!select || !openedByGame || checkingStoredSignIn()) return;
     const networks = [...select.options].filter((o) => !o.disabled && o.index > 0);
     if (networks.length === 0) return;
     clearInterval(timer);
