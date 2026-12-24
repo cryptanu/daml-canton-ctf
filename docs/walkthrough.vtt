@@ -1,0 +1,40 @@
+WEBVTT
+Kind: captions
+Language: en
+
+1
+00:00:00.300 --> 00:00:05.001 line:88%
+Here's how to play Damlnaut, the Daml capture the flag game by QuillAudits.
+
+2
+00:00:05.680 --> 00:00:09.393 line:88%
+Step one. Pick a case. The bolt shows how hard it is.
+
+3
+00:00:10.080 --> 00:00:15.500 line:88%
+Step two. Read the contract. The code scrolls on the left, and your goal sits on the right.
+
+4
+00:00:16.180 --> 00:00:22.482 line:88%
+Step three. Make your move. The first one signs you in as a guest, with no account or wallet needed.
+
+5
+00:00:23.147 --> 00:00:26.675 line:88%
+Step four. Approve the transaction in the wallet window.
+
+6
+00:00:27.347 --> 00:00:30.933 line:88%
+Step five. Collect your flag, then open the next case.
+
+7
+00:00:31.613 --> 00:00:38.519 line:88%
+Step six. On harder cases, every move lands in Logs, and a hint pops out for ten seconds when you need one.
+
+8
+00:00:39.283 --> 00:00:44.227 line:88%
+Five cases, on a live Canton ledger. Play now at damlnaut.up.railway.app.
+
+9
+00:00:44.527 --> 00:00:50.912 line:88%
+Damlnaut was created and is maintained by Anu Adeleke, one of the auditors at QuillAudits.
+
