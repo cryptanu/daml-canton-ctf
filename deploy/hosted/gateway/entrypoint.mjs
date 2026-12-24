@@ -1,6 +1,6 @@
 // Render config.template.json from env, then exec the Wallet Gateway.
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 
 const need = ['GATEWAY_CLIENT_SECRET', 'LEDGER_API_URL', 'GUEST_OIDC_ISSUER'];
@@ -35,6 +35,21 @@ if (previous !== hash) {
     for (const f of ['store.sqlite', 'store.sqlite-wal', 'store.sqlite-shm']) rmSync(`data/${f}`, { force: true });
   }
   writeFileSync(hashFile, `${hash}\n`);
+}
+
+// One-click sign-in: add auto-login.js to the login page. The gateway has no
+// setting for this, so if a new version moves the page, players just see the
+// normal login form.
+try {
+  const web = 'node_modules/@canton-network/wallet-gateway-remote/dist/web/frontend';
+  const page = `${web}/login/index.html`;
+  const html = readFileSync(page, 'utf8');
+  copyFileSync('auto-login.js', `${web}/assets/damlnaut-auto-login.js`);
+  if (!html.includes('damlnaut-auto-login')) {
+    writeFileSync(page, html.replace('</body>', '<script src="../assets/damlnaut-auto-login.js"></script></body>'));
+  }
+} catch (error) {
+  console.warn(`auto sign-in not installed: ${error.message}`);
 }
 
 const child = spawn('npx', ['wallet-gateway', '-c', 'config.json'], { stdio: 'inherit' });

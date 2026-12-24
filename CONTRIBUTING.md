@@ -85,8 +85,8 @@ Use Level 1 as the template. A complete level changes these places:
 | Daml tests | `daml/SolutionLevelN.daml` | Daml Script scenarios: the winning exploit, and every control that must not win |
 | Shared config | `shared/damlnaut.ts` | `LEVELN_LEVEL_TAG`, `LEVELN_EXPECTED_PROOF`, `LEVELN_FLAG_VALUE`, record types, and one entry in `LEVEL_ISSUER_CONFIGS` |
 | Backend | `server/ledgerContext.ts`, `server/app.ts` | `/api/levels/N/verify` (and `/bootstrap` if the level needs seeded contracts), following `verifyGeneric` |
-| Wallet client | `src/canton/liveWallet.ts` | One method per signed wallet action; **every command uses `nonce()`** in its `commandId` (see below) |
-| UI | `src/main.tsx`, `src/styles.css` | A `LEVELS` entry (`id`, `index`, `title`, `desc`, `status`, `summary`, `objective`, `files`, `steps`, `logLines`) and the level view |
+| Wallet client | `src/canton/liveWallet.ts` | Usually nothing: panels call `ledger.exercise(...)`, which gives each command a fresh id. Add a method only if the player must create a contract |
+| UI | `src/cases.ts`, `src/ui/Moves.tsx`, `src/useGame.ts` | A `CASES` entry (text, hints, root cause, fix, lesson) and an attack panel. Players see the source without its comment lines until they solve it, so keep every spoiler on its own `--` line |
 | Package | `packages/daml-canton-ctf-<version>.dar` | **Rebuild with `./damlw build` and commit the DAR.** Railway builds from GitHub, where `.daml/` is not available |
 | Changelog | `CHANGELOG.md` | One line under `[Unreleased]` |
 

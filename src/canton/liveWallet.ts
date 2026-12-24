@@ -13,21 +13,17 @@
 // create, Settle — goes browser -> wallet -> wallet's own participant.
 
 import {
-  dappSDK,
+  dappSDK as defaultSDK,
+  DappSDK,
   RemoteAdapter,
   type ListAccountsResult,
   type Wallet,
 } from '@canton-network/dapp-sdk';
 import {
-  CHOICE_SETTLE,
-  CHOICE_SUBMIT_LEVEL0,
   ENT_FLAG,
   ENT_FLAG_PROOF,
   ENT_LEVEL0_INSTANCE,
-  ENT_MARKET,
   ENT_POSITION,
-  LEVEL0_LEVEL_TAG,
-  LEVEL1_LEVEL_TAG,
   LEVEL1_POSITION_SIZE,
   MOD_FLAG_ISSUER,
   MOD_LEVEL0,
@@ -35,11 +31,8 @@ import {
   templateId,
   type FlagPayload,
   type FlagProofRecord,
-  type FlagRecord,
   type Level0InstancePayload,
   type Level0InstanceRecord,
-  type MarketPayload,
-  type MarketRecord,
   type PositionPayload,
   type PositionRecord,
 } from '../../shared/damlnaut';
@@ -61,28 +54,35 @@ export type LiveWalletSession = {
 let sdkInitPromise: Promise<void> | null = null;
 
 /**
- * Gateway offered in the wallet picker. The SDK's built-in list only has a
- * localhost dev gateway, so hosted builds set VITE_DAMLNAUT_WALLET_URL to the
- * gateway's dApp API (…/api/v0/dapp). Unset = SDK defaults (local dev).
+ * Hosted builds set VITE_DAMLNAUT_WALLET_URL to our gateway's dApp API
+ * (…/api/v0/dapp). It is the only wallet that can reach this ledger, so skip
+ * the SDK's picker and choose it. Unset = the SDK's own picker (local dev).
  */
-function walletInitOptions(): Parameters<typeof dappSDK.init>[0] {
-  const rpcUrl = import.meta.env.VITE_DAMLNAUT_WALLET_URL?.trim();
-  if (!rpcUrl) return undefined;
-  return {
-    defaultAdapters: [
-      new RemoteAdapter({
-        name: 'Damlnaut wallet',
-        description: 'Hosted Canton wallet. Signs you in as a guest; no account needed.',
-        rpcUrl,
-      }),
-    ],
-  };
-}
+const WALLET_URL = import.meta.env.VITE_DAMLNAUT_WALLET_URL?.trim();
+const hostedWallet = WALLET_URL
+  ? new RemoteAdapter({
+      name: 'Damlnaut wallet',
+      description: 'Signs you in as a guest; no account needed.',
+      rpcUrl: WALLET_URL,
+    })
+  : null;
+
+const dappSDK = hostedWallet
+  ? new DappSDK({
+      walletPicker: async (entries) => {
+        const entry = entries.find((e) => e.providerId === hostedWallet.providerId);
+        if (!entry) throw new Error('The Damlnaut wallet is not available.');
+        return entry;
+      },
+    })
+  : defaultSDK;
 
 /** Idempotent SDK init. Safe to call from every mount. */
 export function initLiveWallet(): Promise<void> {
   if (!sdkInitPromise) {
-    sdkInitPromise = dappSDK.init(walletInitOptions()).catch((err) => {
+    sdkInitPromise = dappSDK
+      .init(hostedWallet ? { defaultAdapters: [hostedWallet], enableSuggestedWallets: false } : undefined)
+      .catch((err) => {
       sdkInitPromise = null;
       throw err;
     });
@@ -90,7 +90,7 @@ export function initLiveWallet(): Promise<void> {
   return sdkInitPromise;
 }
 
-/** Open the wallet picker + connect. Returns the primary wallet account. */
+/** Sign in through the wallet window. Returns the primary wallet account. */
 export async function connectLiveWallet(issuer: string): Promise<LiveWalletSession> {
   await initLiveWallet();
   const connect = await dappSDK.connect();
@@ -239,18 +239,6 @@ export class DamlnautLiveLedger {
     return found ? toRecord<Level0InstancePayload>(found) : null;
   }
 
-  async findLevel1Markets(): Promise<MarketRecord[]> {
-    const events = await this.activeContractsForSelf();
-    const tid = templateId(MOD_LEVEL1, ENT_MARKET);
-    return events
-      .filter(
-        (e) =>
-          matchesTemplateIdBrowser(e.templateId, tid) &&
-          (e.createArgument.player as string) === this.party,
-      )
-      .map((e) => toRecord<MarketPayload>(e));
-  }
-
   async findLevel1Position(): Promise<PositionRecord | null> {
     const events = await this.activeContractsForSelf();
     const tid = templateId(MOD_LEVEL1, ENT_POSITION);
@@ -262,16 +250,17 @@ export class DamlnautLiveLedger {
     return found ? toRecord<PositionPayload>(found) : null;
   }
 
-  async findFlag(level: string = LEVEL0_LEVEL_TAG): Promise<FlagRecord | null> {
-    const events = await this.activeContractsForSelf();
+  /** Flags this player already holds, by level tag. */
+  async findFlags(): Promise<Record<string, string>> {
     const tid = templateId(MOD_FLAG_ISSUER, ENT_FLAG);
-    const found = events.find(
-      (e) =>
-        matchesTemplateIdBrowser(e.templateId, tid) &&
-        (e.createArgument.solver as string) === this.party &&
-        (e.createArgument.level as string) === level,
-    );
-    return found ? toRecord<FlagPayload>(found) : null;
+    const flags: Record<string, string> = {};
+    for (const e of await this.activeContractsForSelf()) {
+      const flag = e.createArgument as unknown as FlagPayload;
+      if (matchesTemplateIdBrowser(e.templateId, tid) && flag.solver === this.party) {
+        flags[flag.level] = flag.value;
+      }
+    }
+    return flags;
   }
 
   // ---- Level 0 -------------------------------------------------------------
@@ -300,38 +289,6 @@ export class DamlnautLiveLedger {
       throw new Error('Level0Instance was created but is not visible on refresh.');
     }
     return created;
-  }
-
-  async submitLevel0(instance: Level0InstanceRecord): Promise<FlagProofRecord> {
-    const result = await dappSDK.prepareExecuteAndWait({
-      commandId: `l0-solve-${instance.payload.instanceId}-${nonce()}`,
-      actAs: [this.party],
-      commands: [
-        {
-          ExerciseCommand: {
-            templateId: instance.templateId,
-            contractId: instance.contractId,
-            choice: CHOICE_SUBMIT_LEVEL0,
-            choiceArgument: {},
-          },
-        },
-      ],
-    });
-    const events = await this.activeContractsForSelf();
-    const proofTid = templateId(MOD_FLAG_ISSUER, ENT_FLAG_PROOF);
-    const proof = events.find(
-      (e) =>
-        matchesTemplateIdBrowser(e.templateId, proofTid) &&
-        (e.createArgument.solver as string) === this.party &&
-        (e.createArgument.instanceId as string) === instance.payload.instanceId,
-    );
-    if (!proof) {
-      throw new Error('SubmitLevel0 executed but no FlagProof is visible.');
-    }
-    return {
-      ...toRecord<FlagProofRecord['payload']>(proof),
-      updateId: result.tx.payload.updateId,
-    };
   }
 
   // ---- Level 1 -------------------------------------------------------------
@@ -363,42 +320,9 @@ export class DamlnautLiveLedger {
     return created;
   }
 
-  async settleLevel1(position: PositionRecord, marketCid: string): Promise<FlagProofRecord> {
-    const result = await dappSDK.prepareExecuteAndWait({
-      commandId: `l1-settle-${position.payload.instanceId}-${nonce()}`,
-      actAs: [this.party],
-      commands: [
-        {
-          ExerciseCommand: {
-            templateId: position.templateId,
-            contractId: position.contractId,
-            choice: CHOICE_SETTLE,
-            choiceArgument: { marketCid },
-          },
-        },
-      ],
-    });
-    const events = await this.activeContractsForSelf();
-    const proofTid = templateId(MOD_FLAG_ISSUER, ENT_FLAG_PROOF);
-    const proof = events.find(
-      (e) =>
-        matchesTemplateIdBrowser(e.templateId, proofTid) &&
-        (e.createArgument.solver as string) === this.party &&
-        (e.createArgument.level as string) === LEVEL1_LEVEL_TAG,
-    );
-    if (!proof) {
-      throw new Error('Settle executed but no Level 1 FlagProof is visible.');
-    }
-    return {
-      ...toRecord<FlagProofRecord['payload']>(proof),
-      updateId: result.tx.payload.updateId,
-    };
-  }
-
-  // ---- Levels 2-4 ----------------------------------------------------------
-  // The backend seeds and lists the curator-signed contracts. The player
-  // signs every choice here, in the wallet. A choice that creates a
-  // FlagProof is found by comparing the player's proofs before and after.
+  // ---- all levels ----------------------------------------------------------
+  // The player signs every choice here, in the wallet. A choice that creates
+  // a FlagProof is found by comparing the player's proofs before and after.
 
   async exercise(
     tag: string,

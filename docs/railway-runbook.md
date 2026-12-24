@@ -1,18 +1,14 @@
 # Railway deployment runbook
 
-Runs Damlnaut on Railway as four services built from this GitHub repo:
-`postgres`, `canton`, `backend`, `gateway`. The frontend stays on Vercel (or
-runs locally) and points at the backend's Railway domain.
+Runs Damlnaut on Railway as four services built from this GitHub repo: `canton`
+(with its Postgres inside), `backend`, `gateway` and the static frontend. All four
+can sleep when nobody is playing, which is what keeps the bill low.
 
-**Verified:** the four Dockerfiles in `deploy/railway/` were built and run
-locally in a Railway-style topology (separate services, env-driven config,
-fresh Postgres): Canton 3.4.10 open-source image boots, backend seeds the
-issuer, the gateway honors `PORT`, and a full Level 0 + Level 1 solve passes.
+**Verified locally** in a Railway-style topology: fresh boot, moving an existing
+Postgres volume into the `canton` service without losing the ledger, and all five
+cases solved through the browser, starting from a stopped ledger.
 
-**Not verified:** anything on Railway itself. In particular: Railway
-private-networking addressing (IPv4/IPv6), plan memory limits, volume
-behavior, build settings names, and the wallet flow through Railway's public
-domains. Steps marked **[verify]** may differ in the current Railway UI.
+**Not verified:** sleeping and waking on Railway itself.
 
 ## Why these Dockerfiles
 
@@ -23,8 +19,7 @@ Railway builds from GitHub, so nothing local can be mounted:
 - The DAR is committed at `packages/daml-canton-ctf-0.1.0.dar` (`.gitignore`
   excepts it). **Rebuild with `./damlw build`, copy into `packages/`, and
   commit it whenever the Daml sources change.** The backend uploads it at boot.
-- There is no `depends_on`: Canton waits for Postgres in its entrypoint, and
-  the backend retries until Canton's synchronizer is connected.
+- There is no `depends_on`: the backend retries until Canton's synchronizer is connected.
 
 ## 1. Push the branch
 
@@ -34,43 +29,44 @@ want Railway to track `main`.
 
 ## 2. Create the project and services **[verify]**
 
-New Project -> Deploy from GitHub repo -> select the repo. Create four services
+New Project -> Deploy from GitHub repo -> select the repo. Create the services
 from the same repo and name them exactly as below (variable references use
 these names):
 
 | Service | Root Directory | Dockerfile | Public domain | Volume |
 |---|---|---|---|---|
-| `postgres` | `/` | set `RAILWAY_DOCKERFILE_PATH=deploy/railway/postgres/Dockerfile` | **No** | mount `/var/lib/postgresql/data` |
-| `canton` | `/` | set `RAILWAY_DOCKERFILE_PATH=deploy/railway/canton/Dockerfile` | **No** | none |
+| `canton` | `/` | set `RAILWAY_DOCKERFILE_PATH=deploy/railway/canton/Dockerfile` | **No** | mount `/var/lib/postgresql/data` |
 | `backend` | `/` | set `RAILWAY_DOCKERFILE_PATH=deploy/railway/backend/Dockerfile` | **Yes** | none |
 | `gateway` | `/` | set `RAILWAY_DOCKERFILE_PATH=deploy/railway/gateway/Dockerfile` | **Yes** | mount `/gw/data` |
 
-Never give `postgres` or `canton` a public domain. Canton's JSON API is
+Never give `canton` a public domain. Canton's JSON API is
 unauthenticated.
 
 ## 3. Variables
 
 Use Railway reference variables so values stay in sync.
 
-`postgres`
+`canton`
 ```
 POSTGRES_PASSWORD=<random>
 ```
-(The Dockerfile sets `POSTGRES_USER=canton` and runs `init.sql` to create the
-four databases on first start. If you add the volume after the first deploy,
-the init script has already run on an empty directory; if the databases are
-missing, wipe the volume and redeploy.)
-
-`canton`
-```
-POSTGRES_HOST=${{postgres.RAILWAY_PRIVATE_DOMAIN}}
-POSTGRES_PASSWORD=${{postgres.POSTGRES_PASSWORD}}
-```
+Postgres listens only inside the container. The service refuses to start without
+its volume, so a forgotten volume cannot silently wipe the ledger. If
+`POSTGRES_HOST` is set, `canton` uses that external Postgres instead (the old
+layout; see "Moving from the old layout").
 
 `backend`
 ```
 DAML_JSON_API_URL=http://${{canton.RAILWAY_PRIVATE_DOMAIN}}:7575
 ADMIN_TOKEN=<random>
+GUEST_OIDC_ISSUER=https://<backend-domain>/oidc
+GUEST_OIDC_REDIRECT_ORIGINS=https://<gateway-domain>
+GUEST_OIDC_PRIVATE_KEY=<see below>
+```
+Without `GUEST_OIDC_PRIVATE_KEY` the backend makes a new key at every start, and
+every guest loses their account whenever it restarts or sleeps. Create one with:
+```sh
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 | base64 -w0
 ```
 (`PORT` is injected by Railway; the app uses it.)
 
@@ -80,12 +76,15 @@ LEDGER_API_URL=http://${{canton.RAILWAY_PRIVATE_DOMAIN}}:7575
 GATEWAY_CLIENT_SECRET=<random>
 GATEWAY_ALLOWED_ORIGINS=https://<your-frontend-origin>
 GATEWAY_PUBLIC_URL=https://<gateway-domain>
+GUEST_OIDC_ISSUER=https://<backend-domain>/oidc
 ```
+Do not change `LEDGER_API_URL` later: the gateway resets its accounts when it changes.
+
 `GATEWAY_PUBLIC_URL` is required behind Railway's proxy: without it the gateway
 advertises `http://localhost:<PORT>/login/` and the wallet popup opens the wrong page.
 
 
-Deploy order: `postgres`, then `canton`, then `backend` and `gateway`.
+Deploy order: `canton`, then `backend` and `gateway`.
 Canton takes a few minutes the first time (it initialises its synchronizer).
 
 ## 4. Check it
@@ -104,22 +103,41 @@ curl -s -o /dev/null -w "%{http_code}\n" https://<backend-domain>/api/admin/pack
 curl -s -H "Authorization: Bearer <ADMIN_TOKEN>" https://<backend-domain>/api/admin/packages
 ```
 
-## 5. Point the frontend and connect a wallet
+## 5. Frontend
 
-1. Build the frontend with `VITE_DAMLNAUT_API_BASE=https://<backend-domain>`
-   (locally: `VITE_DAMLNAUT_API_BASE=... npm run build && npx vite preview`;
-   on Vercel: set the variable and redeploy).
-2. Open the gateway UI at `https://<gateway-domain>/login/`. Log in with Client ID
-   `damlnaut-user` and your `GATEWAY_CLIENT_SECRET`, then create a party.
-3. In the app, click `connect canton wallet` and use the picker's **Custom
-   Wallet URL**: `https://<gateway-domain>/api/v0/dapp`. (The built-in
-   "Wallet Gateway (localhost, dev)" entry points at port 3030 on the local
-   machine and will not work.)
-4. Run Level 0, then Level 1 (ALPHA first, then another market).
+Build variables:
+```
+VITE_DAMLNAUT_API_BASE=https://<backend-domain>
+VITE_DAMLNAUT_WALLET_URL=https://<gateway-domain>/api/v0/dapp
+```
+With the wallet URL set, players skip the wallet picker. `auto-login.js`, added to the
+gateway's login page at start, also skips its network choice. If a new gateway version
+changes that page, players see the normal form and press Connect themselves.
 
-**Unverified:** step 3 over Railway's HTTPS domain, including whether the
-gateway needs a public-URL setting behind Railway's proxy. If the popup hangs,
-read the `gateway` service logs.
+Check it: open a case, make a move, approve in the wallet window.
+
+## Sleeping
+
+Turn on Serverless for `canton`, `backend`, `gateway` and the frontend. A service
+sleeps after its outgoing traffic stops for a few minutes. An open page keeps the
+stack awake while someone is using it, and stops after 20 idle minutes. A visit wakes
+everything; the page shows "Ledger is waking up" meanwhile.
+
+Anything that polls `/api/health`, such as an uptime monitor, keeps the stack awake
+and brings back the full cost.
+
+## Moving from the old layout
+
+The old layout ran `postgres` as its own service. To move without losing the ledger:
+
+1. Back up the `postgres` volume.
+2. Set `GUEST_OIDC_PRIVATE_KEY` on `backend`.
+3. Give `canton` its own literal `POSTGRES_PASSWORD` (the current value).
+4. Stop `canton`, then `postgres`. Two Postgres servers must never share the volume.
+5. Move the volume to `canton` at `/var/lib/postgresql/data`.
+6. Remove `POSTGRES_HOST` from `canton` and deploy it.
+7. Check section 4 and solve a case, then turn on Serverless.
+8. Delete the `postgres` service once you are happy.
 
 ## 6. Operations
 
@@ -127,9 +145,9 @@ read the `gateway` service logs.
 |---|---|
 | Logs | Railway service -> Deployments -> View logs |
 | Add/update a level | Rebuild the DAR, commit `packages/*.dar`, push; `backend` redeploys and re-uploads. Or POST `/api/admin/packages` after the DAR is in the image |
-| Restart | Redeploy the service. Restarting `canton` is safe: state lives in Postgres |
-| Backups | Back up the `postgres` volume and `gateway` volume. Use Railway's volume backups if available **[verify]**, plus `pg_dumpall` from a shell |
-| Wipe | Deleting the `postgres` volume deletes the ledger, parties and flags |
+| Restart | Redeploy the service. Restarting `canton` is safe: state lives on its volume |
+| Backups | Back up the `canton` volume and `gateway` volume. Use Railway's volume backups if available **[verify]**, plus `pg_dumpall` from a shell |
+| Wipe | Deleting the `canton` volume deletes the ledger, parties and flags |
 
 ## 7. Risks to check before sharing the link
 
@@ -141,9 +159,9 @@ read the `gateway` service logs.
   `JAVA_OPTS=-Xmx320m -XX:MaxMetaspaceSize=460m -XX:ReservedCodeCacheSize=32m -Xss256k
   -XX:MaxDirectMemorySize=48m -XX:+UseSerialGC`. Smaller metaspace caps crash-loop with
   `OutOfMemoryError: Metaspace`. It is tight; a paid plan with 3-4 GB and `-Xmx2g` is safer.
-- **Cost:** usage-based billing means a JVM running continuously costs real
-  money; check current pricing before leaving it up.
-- **Auth:** the gateway uses a shared client secret and Canton has no auth.
+- **Cost:** Canton uses about 1.2 GB, so an always-awake stack costs roughly $17 a
+  month. Keep sleeping on.
+- **Auth:** guests share one participant and Canton has no auth.
   Acceptable for a private demo only. Replace with a real identity provider
   and send a token from `LedgerContext` before a public link.
 - **CORS:** backend CORS allows any origin. Restrict it to the frontend.

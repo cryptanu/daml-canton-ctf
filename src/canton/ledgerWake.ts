@@ -5,13 +5,19 @@ import { useEffect, useRef, useState } from 'react';
 
 const POLL_MS = 3000;
 const KEEP_ALIVE_MS = 3 * 60_000; // hosting sleeps after 5 quiet minutes
+const NAP_MS = 4.5 * 60_000;
 const IDLE_MS = 20 * 60_000; // stop keeping it up for an abandoned tab
 
 export type Health = { awake?: boolean; issuer?: string | null };
 
-/** null until the ledger is ready to play. */
-export function useLedgerWake(apiBase: string): Health | null {
+/**
+ * `health` is null until the ledger is ready to play. `naps` counts the times
+ * this tab went quiet long enough for the services to have slept: the wallet's
+ * event stream does not survive that.
+ */
+export function useLedgerWake(apiBase: string): { health: Health | null; naps: number } {
   const [health, setHealth] = useState<Health | null>(null);
+  const [naps, setNaps] = useState(0);
   const lastInput = useRef(Date.now());
   const lastOk = useRef(0);
 
@@ -37,7 +43,10 @@ export function useLedgerWake(apiBase: string): Health | null {
       }
       running = false;
       if (stopped) return;
-      if (next) lastOk.current = Date.now();
+      if (next) {
+        if (lastOk.current && Date.now() - lastOk.current > NAP_MS) setNaps((n) => n + 1);
+        lastOk.current = Date.now();
+      }
       setHealth(next);
       schedule(next !== null);
     };
@@ -61,5 +70,5 @@ export function useLedgerWake(apiBase: string): Health | null {
     };
   }, [apiBase]);
 
-  return health;
+  return { health, naps };
 }
