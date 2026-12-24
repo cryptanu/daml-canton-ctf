@@ -28,12 +28,15 @@ services:
     logging: *logging
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      # The ledger API only accepts tokens signed by the backend's key.
+      LEDGER_JWKS_URL: http://backend:8787/oidc/jwks
+      LEDGER_AUDIENCE: damlnaut
     command: [java, '-Xmx2g', '-jar', /opt/canton.jar, sandbox, '--config', /config/storage.conf, '--json-api-port', '7575', '--log-file-appender', 'off', '--log-level-stdout', INFO]
     volumes:
       - ${CANTON_JAR:?set CANTON_JAR}:/opt/canton.jar:ro
       - ./storage.conf:/config/storage.conf:ro
     healthcheck:
-      test: [CMD-SHELL, 'curl --fail --silent --max-time 5 http://127.0.0.1:7575/v2/state/connected-synchronizers | grep -q synchronizerId']
+      test: [CMD-SHELL, 'curl --fail --silent --max-time 5 --output /dev/null http://127.0.0.1:7575/readyz']
       interval: 15s
       timeout: 6s
       start_period: 120s
@@ -50,7 +53,8 @@ services:
       GATEWAY_LEDGER_USER: damlnaut-user
       GUEST_OIDC_ISSUER: ${API_SITE:-http://api.localhost}/oidc
       GUEST_OIDC_REDIRECT_ORIGINS: ${WALLET_SITE:-http://wallet.localhost}
-      GUEST_OIDC_PRIVATE_KEY: ${GUEST_OIDC_PRIVATE_KEY:-}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+      GUEST_OIDC_PRIVATE_KEY: ${GUEST_OIDC_PRIVATE_KEY:?set GUEST_OIDC_PRIVATE_KEY}
     depends_on:
       canton: { condition: service_healthy }
   gateway:

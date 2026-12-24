@@ -18,6 +18,11 @@ BETA gives the winning proof; the ledger shows exactly two Level 1 proofs, no
 looping). **Not verified:** hosting on a VM, Railway, TLS, any
 multi-operator / multi-JVM topology.
 
+> **Local demonstrations only.** This stack runs Canton without ledger auth, and the
+> backend reads the curator's whole contract list here, which Canton caps at 200
+> contracts. It has not been re-run since the game moved to curator-signed fixtures
+> and signed-in API calls (package 0.3.0).
+
 ## Run
 
 ```sh

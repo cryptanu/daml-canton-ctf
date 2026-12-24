@@ -8,7 +8,8 @@ can sleep when nobody is playing, which is what keeps the bill low.
 Postgres volume into the `canton` service without losing the ledger, and all five
 cases solved through the browser, starting from a stopped ledger.
 
-**Not verified:** sleeping and waking on Railway itself.
+**Not verified:** sleeping and waking on Railway itself, and ledger auth on Railway
+(it is verified in the same containers locally).
 
 ## Why these Dockerfiles
 
@@ -16,8 +17,7 @@ Railway builds from GitHub, so nothing local can be mounted:
 
 - The Canton JAR is downloaded at image build time from the public Canton
   3.4.10 open-source release (it matches `daml.yaml`'s SDK 3.4.10).
-- The DAR is committed at `packages/daml-canton-ctf-0.1.0.dar` (`.gitignore`
-  excepts it). **Rebuild with `./damlw build`, copy into `packages/`, and
+- The DARs are committed under `packages/` (`.gitignore` excepts them). **Rebuild with `./damlw build`, copy into `packages/`, and
   commit it whenever the Daml sources change.** The backend uploads it at boot.
 - There is no `depends_on`: the backend retries until Canton's synchronizer is connected.
 
@@ -39,8 +39,8 @@ these names):
 | `backend` | `/` | set `RAILWAY_DOCKERFILE_PATH=deploy/railway/backend/Dockerfile` | **Yes** | none |
 | `gateway` | `/` | set `RAILWAY_DOCKERFILE_PATH=deploy/railway/gateway/Dockerfile` | **Yes** | mount `/gw/data` |
 
-Never give `canton` a public domain. Canton's JSON API is
-unauthenticated.
+Never give `canton` a public domain. Its ledger API checks tokens (section 3), but
+nothing outside the project needs to reach it.
 
 ## 3. Variables
 
@@ -49,7 +49,11 @@ Use Railway reference variables so values stay in sync.
 `canton`
 ```
 POSTGRES_PASSWORD=<random>
+LEDGER_JWKS_URL=https://<backend-domain>/oidc/jwks
 ```
+`LEDGER_JWKS_URL` is where Canton gets the public key it checks every caller's token
+against. The service refuses to start without it. Use the backend's public address, not
+its private one: a request over the private network does not wake a sleeping backend.
 Postgres listens only inside the container. The service refuses to start without
 its volume, so a forgotten volume cannot silently wipe the ledger. If
 `POSTGRES_HOST` is set, `canton` uses that external Postgres instead (the old
@@ -62,8 +66,11 @@ ADMIN_TOKEN=<random>
 GUEST_OIDC_ISSUER=https://<backend-domain>/oidc
 GUEST_OIDC_REDIRECT_ORIGINS=https://<gateway-domain>
 GUEST_OIDC_PRIVATE_KEY=<see below>
+ALLOWED_ORIGINS=https://<your-frontend-origin>
 ```
-Without `GUEST_OIDC_PRIVATE_KEY` the backend makes a new key at every start, and
+`GUEST_OIDC_PRIVATE_KEY` signs every sign-in and every call the backend makes to
+Canton. Whoever has it controls the ledger: seal the variable and never put it in the
+repository. Without it the backend makes a new key at every start, and
 every guest loses their account whenever it restarts or sleeps. Create one with:
 ```sh
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 | base64 -w0
@@ -93,9 +100,23 @@ Canton takes a few minutes the first time (it initialises its synchronizer).
 curl -s https://<backend-domain>/api/health | python3 -m json.tool
 ```
 
-Expect `canton.reachable: true`, `issuerReady: true`, `bootError: null`, both
-`level-0` and `level-1` in `flagIssuers`. If `bootError` mentions a missing
+Expect `awake: true` and `issuerReady: true`. If not, the operator's view says why:
+
+```sh
+curl -s -H "Authorization: Bearer <ADMIN_TOKEN>" https://<backend-domain>/api/admin/status | python3 -m json.tool
+```
+
+Expect `canton.reachable: true`, `bootError: null` and `level-0` to `level-4` in
+`flagIssuers`. A `bootError` with `401` means Canton does not accept the backend's key:
+check `LEDGER_JWKS_URL` and that both services were deployed. If it mentions a missing
 synchronizer, wait and re-check. The backend retries on its own.
+
+Then check the locks and a full play-through from your machine (it creates one guest):
+
+```sh
+BACKEND_URL=https://<backend-domain> GATEWAY_URL=https://<gateway-domain> \
+  npx tsx scripts/demo-solve.mts    # the two ledger checks need the private network; run those from a Railway shell
+```
 
 ```sh
 curl -s -o /dev/null -w "%{http_code}\n" https://<gateway-domain>/login/              # 200
@@ -133,7 +154,7 @@ and brings back the full cost.
 The old layout ran `postgres` as its own service. To move without losing the ledger:
 
 1. Back up the `postgres` volume.
-2. Set `GUEST_OIDC_PRIVATE_KEY` on `backend`.
+2. Set `GUEST_OIDC_PRIVATE_KEY` and `ALLOWED_ORIGINS` on `backend`, and `LEDGER_JWKS_URL` on `canton`.
 3. Give `canton` its own literal `POSTGRES_PASSWORD` (the current value).
 4. Stop `canton`, then `postgres`. Two Postgres servers must never share the volume.
 5. Move the volume to `canton` at `/var/lib/postgresql/data`.
@@ -163,9 +184,8 @@ The old layout ran `postgres` as its own service. To move without losing the led
   `OutOfMemoryError: Metaspace`. It is tight; a paid plan with 3-4 GB and `-Xmx2g` is safer.
 - **Cost:** Canton uses about 1.2 GB, so an always-awake stack costs roughly $17 a
   month. Keep sleeping on.
-- **Auth:** guests share one participant and Canton has no auth.
-  Acceptable for a private demo only. Replace with a real identity provider
-  and send a token from `LedgerContext` before a public link.
-- **CORS:** backend CORS allows any origin. Restrict it to the frontend.
+- **Auth:** see [security.md](security.md) for what is enforced and the known gaps.
+- **Spending:** set a hard usage limit on the Railway workspace. Guest sign-up is open.
 - **Rate limit:** `TRUST_PROXY_HOPS` defaults to 1. Railway adds proxy hops,
-  so verify two clients from different IPs get separate buckets.
+  so verify two clients from different IPs get separate buckets. If they share one,
+  only 20 new guests an hour can sign up in total.

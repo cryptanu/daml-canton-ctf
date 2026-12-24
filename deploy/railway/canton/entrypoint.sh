@@ -17,6 +17,30 @@ if [ -z "${POSTGRES_HOST:-}" ]; then
   pg_pid=$!
 fi
 
+# Canton checks who is calling its ledger API by the tokens the backend signs.
+# Without this, anything that can reach the API can act as any party.
+auth_args=()
+if [ -n "${LEDGER_JWKS_URL:-}" ]; then
+  cat > /tmp/ledger-auth.conf <<EOF
+canton.participants.sandbox.ledger-api {
+  auth-services = [{
+    type = jwt-jwks
+    url = "${LEDGER_JWKS_URL}"
+    target-audience = "${LEDGER_AUDIENCE:-damlnaut}"
+  }]
+  # Canton refuses tokens that stay valid longer than this. A guest's sign-in
+  # lasts 8 hours (server/guestOidc.ts), so the two must match.
+  max-token-lifetime = ${LEDGER_MAX_TOKEN_LIFETIME:-8h}
+}
+EOF
+  auth_args=(--config /tmp/ledger-auth.conf)
+elif [ -n "${RAILWAY_ENVIRONMENT_ID:-}" ] && [ "${LEDGER_AUTH:-}" != off ]; then
+  echo "set LEDGER_JWKS_URL to the backend's /oidc/jwks address (or LEDGER_AUTH=off to run an open ledger)" >&2
+  exit 1
+else
+  echo "WARNING: LEDGER_JWKS_URL is not set; the ledger API accepts calls from anyone who can reach it" >&2
+fi
+
 echo "waiting for postgres at ${POSTGRES_HOST}:${POSTGRES_PORT}"
 for _ in $(seq 1 180); do
   pg_isready -q -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" && break
@@ -25,7 +49,7 @@ done
 
 # setsid: the launcher script does not forward signals to the JVM, so give it
 # its own process group and signal the whole group.
-setsid /opt/canton/bin/canton sandbox --config /config/storage.conf --json-api-port 7575 \
+setsid /opt/canton/bin/canton sandbox --config /config/storage.conf "${auth_args[@]}" --json-api-port 7575 \
   --log-file-appender off --log-level-stdout "${CANTON_LOG_LEVEL:-INFO}" &
 canton_pid=$!
 

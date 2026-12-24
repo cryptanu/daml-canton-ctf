@@ -28,9 +28,9 @@ read the code in the game if you don't want spoilers.
 
 ```text
 browser ──► backend (Express)      seeds each case's contracts, runs the verifier,
-   │            │                  issues guest sign-ins
+   │            │                  signs guests in
    │            ▼
-   │         Canton 3.4 (JSON Ledger API v2, never public)
+   │         Canton 3.4 (JSON Ledger API v2, never public, checks a token on every call)
    │            ▲
    └──────► Canton Wallet Gateway  signs in the guest, approves and submits
                                    every transaction the player makes
@@ -38,9 +38,14 @@ browser ──► backend (Express)      seeds each case's contracts, runs the v
 
 1. The curator (`damlnaut-issuer`) signs the vulnerable contracts.
 2. The player exercises choices on them. Each attempt creates a `FlagProof`
-   recording what happened.
+   recording what happened. The curator signs it too, so a proof can only come
+   from one of the curator's contracts, never from the player alone.
 3. The backend asks the curator's `FlagIssuer` contract to check the proof. Only a
-   correct exploit creates a `Flag`, which the player cannot create alone.
+   correct exploit creates a `Flag`.
+
+Signing in gives the player a token for their own party. Canton accepts that
+token for that party only, and the backend's game API accepts it to know who is
+asking. See [docs/security.md](docs/security.md).
 
 ## Run it locally
 
@@ -65,7 +70,9 @@ npm run typecheck
 npm run ctf:test    # Daml Script: every exploit, and controls that must not win
 ```
 
-`scripts/demo-solve.mts` solves every case against a running stack.
+`scripts/demo-solve.mts` signs in as a guest and solves every case against a
+running stack. It also checks that the wrong moves lose and that the ledger and
+the game API refuse callers who are not signed in.
 
 ## Files
 
@@ -83,15 +90,18 @@ src/main.tsx, src/styles.css     pages and visual system
 
 server/ledgerContext.ts          curator party, seeding and verification
 server/app.ts                    HTTP API
+server/guestOidc.ts              guest sign-in for the wallet gateway
+server/keys.ts                   the signing key that Canton and the API trust
 shared/damlnaut.ts               constants and types used by both sides
 deploy/railway/                  what production runs (docs/railway-runbook.md)
 ```
 
 ## Limits
 
-This is a sandbox. Canton runs without authentication on a private network and
-the wallet keeps players' keys on the server, so do not reuse this setup for
-anything of value.
+This is a sandbox. Guests are anonymous, the wallet gateway keeps players' keys
+on the server, and one signing key stands behind every identity, so do not reuse
+this setup for anything of value. Known gaps are listed in
+[docs/security.md](docs/security.md).
 
 ## Vercel deploy (deprecated)
 

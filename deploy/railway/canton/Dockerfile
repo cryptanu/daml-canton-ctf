@@ -9,10 +9,14 @@ FROM eclipse-temurin:17-jre AS jre
 
 FROM eclipse-temurin:17-jre AS canton-dist
 ARG CANTON_VERSION=3.4.10
+# sha256 of the release download. Change it together with CANTON_VERSION.
+ARG CANTON_SHA256=9a75f1e08226fe78a45cc00a64c9e550e4c221f2a64828b655b085b12721350b
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
  && mkdir -p /canton \
- && curl -fsSL "https://github.com/digital-asset/canton/releases/download/v${CANTON_VERSION}/canton-open-source-${CANTON_VERSION}.tar.gz" \
-    | tar -xz -C /canton --strip-components=1
+ && curl -fsSL -o /tmp/canton.tar.gz "https://github.com/digital-asset/canton/releases/download/v${CANTON_VERSION}/canton-open-source-${CANTON_VERSION}.tar.gz" \
+ && echo "${CANTON_SHA256}  /tmp/canton.tar.gz" | sha256sum -c - \
+ && tar -xzf /tmp/canton.tar.gz -C /canton --strip-components=1 \
+ && rm /tmp/canton.tar.gz
 
 # Same base as deploy/railway/postgres, so an existing data volume opens
 # unchanged (same major version, same glibc collations, same uid).

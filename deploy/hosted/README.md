@@ -42,9 +42,10 @@ participant user the gateway grants party rights to.
   to Canton. Guest sign-up is rate-limited per IP (`GUEST_SIGNUPS_PER_HOUR`).
 - The gateway rebuilds its store when its bootstrap config changes
   (`data/bootstrap.sha256`); wallet records are dropped, parties stay on Canton.
-- Canton runs unauthenticated on the private network; backend `LedgerContext`
-  does not send a token yet.
-- Set a real `ADMIN_TOKEN`; restrict `GATEWAY_ALLOWED_ORIGINS` and backend CORS.
+- Canton accepts only tokens signed with `GUEST_OIDC_PRIVATE_KEY` (the stack does
+  not start without it). See `docs/security.md`.
+- Set a real `ADMIN_TOKEN`, and set `GATEWAY_ALLOWED_ORIGINS` and `ALLOWED_ORIGINS`
+  to your frontend's address.
 - Point the frontend at the API (`VITE_DAMLNAUT_API_BASE`) and at the gateway's
   dApp API (`VITE_DAMLNAUT_WALLET_URL`, e.g. `https://wallet.example/api/v0/dapp`)
   so the wallet picker offers it by default.

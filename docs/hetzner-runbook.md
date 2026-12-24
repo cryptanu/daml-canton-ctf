@@ -123,7 +123,7 @@ docker compose -p damlnaut logs -f backend    # wait for "[damlnaut] issuer read
 ```
 
 Canton can take a couple of minutes to connect its synchronizer. The backend
-retries on its own, and the Canton healthcheck waits for a connected synchronizer.
+retries on its own.
 
 ## 8. Verify (do all of these)
 
@@ -131,8 +131,8 @@ retries on its own, and the Canton healthcheck waits for a connected synchronize
 curl -s https://api.<domain>/api/health | python3 -m json.tool
 ```
 
-Expect `canton.reachable: true`, `issuerReady: true`, `bootError: null`, and
-`level-0` and `level-1` under `flagIssuers`.
+Expect `awake: true` and `issuerReady: true`. `GET /api/admin/status` with the admin
+token shows the detail (`canton.reachable`, `bootError`, `flagIssuers`).
 
 ```sh
 curl -s -o /dev/null -w "%{http_code}\n" https://wallet.<domain>/login/        # 200

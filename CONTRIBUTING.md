@@ -40,6 +40,11 @@ If the level is based on someone else's material, name it and keep their license
 2. **Mechanical win condition.** The contract itself creates a `FlagProof` whose `proof`
    string depends on whether the exploit worked. The verifier only checks that string.
    (Level 1: `market-not-rebound` loses, `market-rebound` wins.) No human judgement.
+   **The proof must come from a contract the curator signed.** `FlagProof` has the curator
+   as a signatory, so only a choice on a curator-signed contract can create one. Never add
+   a template that the player signs alone and whose choice creates a proof: the player
+   could then create that template with any fields they like and win without the exploit.
+   Add a `submitMustFail` test showing the player cannot create your templates directly.
 3. **A control that fails.** There must be an obvious wrong attempt that produces a
    non-winning proof. This teaches the player that the check really is the bug.
 4. **Realistic.** The flaw should look like something an auditor would see in a real
@@ -54,10 +59,10 @@ If the level is based on someone else's material, name it and keep their license
 into the browser. They prove completion; the challenge is the exploit. Do not build a
 level whose difficulty relies on hiding the flag.
 
-**Privacy levels need extra care.** Players currently share one participant and one
-ledger user, and the app reads with `filtersForAnyParty`, so Canton does not isolate
-players from each other at the API level. A level where "who can see what" is the exploit
-must say how it will work, and must be tested. Open an issue first.
+**Privacy levels need extra care.** Each guest has their own ledger user and can read
+only as their own party, but all players share one participant, and the curator sees
+every fixture. A level where "who can see what" is the exploit must say how it will
+work, and must be tested. Open an issue first.
 
 ---
 
@@ -84,8 +89,8 @@ Use Level 1 as the template. A complete level changes these places:
 | Daml | `daml/Damlnaut/LevelN.daml` | Module `Damlnaut.LevelN`, imports `Damlnaut.FlagIssuer`, creates a `FlagProof` with `level = "level-N"` |
 | Daml tests | `daml/SolutionLevelN.daml` | Daml Script scenarios: the winning exploit, and every control that must not win |
 | Shared config | `shared/damlnaut.ts` | `LEVELN_LEVEL_TAG`, `LEVELN_EXPECTED_PROOF`, `LEVELN_FLAG_VALUE`, record types, and one entry in `LEVEL_ISSUER_CONFIGS` |
-| Backend | `server/ledgerContext.ts`, `server/app.ts` | `/api/levels/N/verify` (and `/bootstrap` if the level needs seeded contracts), following `verifyGeneric` |
-| Wallet client | `src/canton/liveWallet.ts` | Usually nothing: panels call `ledger.exercise(...)`, which gives each command a fresh id. Add a method only if the player must create a contract |
+| Backend | `server/ledgerContext.ts` | One entry in `LEVEL_FIXTURES` (what the curator seeds for a player) and the level number in `Level` / `LEVELS`. The `/api/levels/N/bootstrap` and `/verify` routes follow from that |
+| Wallet client | `src/canton/liveWallet.ts` | Nothing: panels call `ledger.exercise(...)`, which gives each command a fresh id. Players exercise choices on seeded contracts; they do not create contracts |
 | UI | `src/cases.ts`, `src/ui/Moves.tsx`, `src/useGame.ts` | A `CASES` entry (text, hints, root cause, fix, lesson) and an attack panel. Players see the source without its comment lines until they solve it, so keep every spoiler on its own `--` line |
 | Package | `packages/daml-canton-ctf-<version>.dar` | **Rebuild with `./damlw build` and commit the DAR.** Railway builds from GitHub, where `.daml/` is not available |
 | Changelog | `CHANGELOG.md` | One line under `[Unreleased]` |
@@ -97,8 +102,9 @@ Notes that save review time:
 - **Consuming choices remove the contract.** If a choice consumes the player's contract,
   decide explicitly what the UI does next. Do not let an effect re-run a bootstrap on
   every state change (that caused an infinite re-open bug in Level 1).
-- **Read as the right party.** The backend's participant may not host the player. Read the
-  issuer's view (the issuer should be an observer of what it must verify).
+- **Read as the player, and keep it small.** Canton returns at most 200 contracts per call,
+  so the backend reads one player's contracts and keeps those the curator signed. The
+  curator must sign everything it has to verify, and the player must be able to see it.
 - **Seed idempotently.** Bootstrap endpoints must be safe to call twice.
 - Daml SDK is pinned to **3.4.10**, LF target 2.2 (`daml.yaml`). Do not bump it in a level PR.
 

@@ -1,0 +1,7 @@
+{
+  "name": "damlnaut-wallet-gateway",
+  "private": true,
+  "dependencies": {
+    "@canton-network/wallet-gateway-remote": "1.12.0"
+  }
+}
