@@ -53,12 +53,12 @@ function App() {
         {route.page === 'case' && <Bench key={route.c.slug} c={route.c} game={game} />}
         {route.page === 'report' && <Report key={route.c.slug} c={route.c} game={game} />}
       </main>
+      <Footer />
     </div>
   );
 }
 
 function Header({ game }: { game: Game }) {
-  const [theme, toggleTheme] = useTheme();
   const { account } = game;
   return (
     <header className="header">
@@ -68,9 +68,6 @@ function Header({ game }: { game: Game }) {
       <nav aria-label="Main">
         <a href="#/">Cases</a>
         <a href="#/about">How it works</a>
-        <button className="link" onClick={toggleTheme}>
-          {theme === 'dark' ? 'Light theme' : 'Dark theme'}
-        </button>
         {account === 'signed-in' ? (
           <span className="player">
             <span title={game.party ?? undefined}>{(game.player ?? 'guest').slice(0, 10)}</span>
@@ -99,8 +96,10 @@ function Header({ game }: { game: Game }) {
   );
 }
 
-function useTheme(): ['dark' | 'light', () => void] {
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+type Theme = 'light' | 'dark';
+
+function useTheme(): [Theme, (theme: Theme) => void] {
+  const [theme, setTheme] = useState<Theme>(() => {
     const saved = localStorage.getItem('damlnaut-theme');
     if (saved === 'dark' || saved === 'light') return saved;
     return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
@@ -110,12 +109,43 @@ function useTheme(): ['dark' | 'light', () => void] {
   }, [theme]);
   return [
     theme,
-    () => {
-      const next = theme === 'dark' ? 'light' : 'dark';
+    (next) => {
       localStorage.setItem('damlnaut-theme', next);
       setTheme(next);
     },
   ];
+}
+
+const THEMES: { id: Theme; label: string; icon: React.ReactNode }[] = [
+  {
+    id: 'light',
+    label: 'Light theme',
+    icon: (
+      <>
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" />
+      </>
+    ),
+  },
+  { id: 'dark', label: 'Dark theme', icon: <path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7Z" /> },
+];
+
+function Footer() {
+  const [theme, setTheme] = useTheme();
+  return (
+    <footer className="footer">
+      <a href={REPO}>Source on GitHub</a>
+      <div className="themes" role="group" aria-label="Theme">
+        {THEMES.map((t) => (
+          <button key={t.id} className="icon-button" aria-label={t.label} title={t.label} aria-pressed={theme === t.id} onClick={() => setTheme(t.id)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              {t.icon}
+            </svg>
+          </button>
+        ))}
+      </div>
+    </footer>
+  );
 }
 
 function Home({ game }: { game: Game }) {
