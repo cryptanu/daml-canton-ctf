@@ -1,36 +1,68 @@
 1
-00:00:00,300 --> 00:00:05,001
-Here's how to play Damlnaut, the Daml capture the flag game by QuillAudits.
+00:00:00,300 --> 00:00:01,830
+Here's how to play Damlnaut,
 
 2
-00:00:05,680 --> 00:00:09,393
-Step one. Pick a case. The bolt shows how hard it is.
+00:00:01,830 --> 00:00:04,950
+the Daml capture the flag
+game by QuillAudits.
 
 3
-00:00:10,080 --> 00:00:15,500
-Step two. Read the contract. The code scrolls on the left, and your goal sits on the right.
+00:00:05,767 --> 00:00:09,662
+Step one. Pick a case. The
+bolt shows how hard it is.
 
 4
-00:00:16,180 --> 00:00:22,482
-Step three. Make your move. The first one signs you in as a guest, with no account or wallet needed.
+00:00:10,667 --> 00:00:14,587
+Step two. Read the contract.
+The code scrolls on the left,
 
 5
-00:00:23,147 --> 00:00:26,675
-Step four. Approve the transaction in the wallet window.
+00:00:14,587 --> 00:00:16,277
+and your goal sits on the right.
 
 6
-00:00:27,347 --> 00:00:30,933
-Step five. Collect your flag, then open the next case.
+00:00:17,067 --> 00:00:21,067
+Step three. Make your move. The
+first one signs you in as a guest,
 
 7
-00:00:31,613 --> 00:00:38,519
-Step six. On harder cases, every move lands in Logs, and a hint pops out for ten seconds when you need one.
+00:00:21,067 --> 00:00:23,412
+with no account or wallet needed.
 
 8
-00:00:39,283 --> 00:00:44,227
-Five cases, on a live Canton ledger. Play now at damlnaut.up.railway.app.
+00:00:24,333 --> 00:00:27,823
+Step four. Approve the
+transaction in the wallet window.
 
 9
-00:00:44,527 --> 00:00:50,912
-Damlnaut was created and is maintained by Anu Adeleke, one of the auditors at QuillAudits.
+00:00:28,733 --> 00:00:32,198
+Step five. Collect your flag,
+then open the next case.
 
+10
+00:00:33,033 --> 00:00:37,173
+Step six. On harder cases,
+every move lands in Logs,
+
+11
+00:00:37,173 --> 00:00:40,293
+and a hint pops out for ten
+seconds when you need one.
+
+12
+00:00:41,333 --> 00:00:44,103
+Five cases, on a live Canton ledger.
+
+13
+00:00:44,103 --> 00:00:47,638
+Play now at damlnaut.up.railway.app.
+
+14
+00:00:48,138 --> 00:00:52,128
+Damlnaut was created and is
+maintained by Anu Adeleke,
+
+15
+00:00:52,128 --> 00:00:54,598
+one of the auditors at QuillAudits.

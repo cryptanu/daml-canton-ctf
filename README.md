@@ -8,7 +8,7 @@ verifier contract mints you a flag.
 No account or wallet needed; your first move signs you in as a guest. The ledger
 may sleep when nobody is playing and then takes about 20 seconds to wake.
 
-**Watch:** [a 52-second walkthrough](docs/walkthrough.mp4) of how to play, with
+**Watch:** [a 56-second walkthrough](docs/walkthrough.mp4) of how to play, with
 captions in [SRT](docs/walkthrough.srt) and [VTT](docs/walkthrough.vtt). It gives away no
 answers.
 
